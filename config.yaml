@@ -27,17 +27,17 @@ departments:
   - key: senior-leadership
     name: "Senior Leadership Team"
     description: "Contact the Senior Leadership Team"
-    role_ids: []
+    role_ids: [1576318397166260224,1555330096376582324,1555335420857028731,1555324604724281494,1555324471605207161,1587596776838266920,1587479417335316591]
     category_id: 1555505290781265950
   - key: headship
     name: "Headship"
     description: "Contact the Headship team"
-    role_ids: []
+    role_ids: [1555335420857028731,1555324604724281494,1555324471605207161,1587596776838266920,1587479417335316591]
     category_id: 1555505371341262879
   - key: executive-leadership
     name: "Executive Leadership Team"
     description: "Contact the Executive Leadership Team"
-    role_ids: []
+    role_ids: [1555324471605207161,1587596776838266920,1587479417335316591]
     category_id: 1587853450257899631
 
 business_hours:
