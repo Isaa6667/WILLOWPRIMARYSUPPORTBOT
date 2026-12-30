@@ -61,7 +61,7 @@ class TextModal(BaseModal):
     content = ui.TextInput(label="Message", style=discord.TextStyle.paragraph, max_length=4000)
 
     def __init__(self, bot: ModmailBot, internal: bool):
-        super().__init__(bot, "Internal note" if internal else "Reply to customer")
+        super().__init__(bot, "Internal note" if internal else "Reply to member")
         self.internal = internal
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
@@ -91,7 +91,7 @@ class CloseModal(BaseModal):
         service = self.bot.service
         if self.customer:
             ticket = await customer_ticket(self.bot, interaction)
-            name = f"{interaction.user.name} (customer)"
+            name = f"{interaction.user.name} (member)"
         else:
             ticket = await service.staff_ticket(interaction)
             name = interaction.user.display_name
@@ -126,7 +126,7 @@ class TicketControls(BaseView):
 
 
 class SharedControls(BaseView):
-    """For ticket channels that the customer can also use."""
+    """For ticket channels that the member can also use."""
 
     @ui.button(label="Claim", style=discord.ButtonStyle.secondary, custom_id="shared:claim")
     async def claim(self, interaction: discord.Interaction, _) -> None:
@@ -174,7 +174,7 @@ class DepartmentSelect(ui.Select):
 
 
 class DirectSelect(DepartmentSelect):
-    """Shown in direct messages when the customer has no open enquiry."""
+    """Shown in direct messages when the member has no open enquiry."""
 
     async def callback(self, interaction: discord.Interaction) -> None:
         bot = self.view.bot

@@ -1,9 +1,9 @@
 # Client configuration. Restart the bot after editing.
 
-# modmail: customers message the bot privately, and staff answer from a private
-#          channel that the customer never sees.
-# tickets: customers press a button in a public channel, and a private channel
-#          opens where the customer and staff talk directly.
+# modmail: members message the bot privately, and staff answer from a private
+#          channel that the member never sees.
+# tickets: members press a button in a public channel, and a private channel
+#          opens where the member and staff talk directly.
 mode: modmail
 
 # Right-click an item in Discord with Developer Mode enabled to copy its ID.
@@ -17,10 +17,10 @@ brand:
   company_name: "Willow Primary School"
   color: "#215732"
   logo_url: ""                 # Direct https link to an image, or leave blank
-  status: "Customer support"
+  status: "DM me for support"
   vendor_credit: ""            # Your bot company, shown at the foot of transcripts
 
-# Customers choose one of these when they make contact (1 to 25).
+# Members choose one of these when they make contact (1 to 25).
 # role_ids: Discord roles that handle the department. Required for each one
 # unless support_role_id is set above.
 departments:
@@ -54,7 +54,7 @@ business_hours:
 tickets:
   # Modmail only.
   # command: staff chat in a ticket stays internal; use /reply to answer.
-  # auto:    every staff message goes to the customer unless it starts with
+  # auto:    every staff message goes to the member unless it starts with
   #          internal_prefix.
   reply_mode: command
   internal_prefix: "//"
@@ -90,7 +90,7 @@ panel:
 
         Tickets that remain inactive for 7 days will be automatically closed. A reminder will be sent before closure to give you the opportunity to respond. If no reply is received, the ticket will be marked as inactive and closed.
 
-# Placeholders: {company} {customer} {department} {ticket} {hours} {next_open}
+# Placeholders: {company} {member} {department} {ticket} {hours} {next_open}
 messages:
   greeting: "Thank you for contacting {company}. Please select the department that best matches your enquiry and we will connect you with the right team."
   acknowledged: "Your enquiry has been received by our {department} team. Your reference is {ticket}. Replies will arrive in this conversation, and you can add further details at any time by sending another message."
@@ -101,9 +101,9 @@ messages:
   blocked: "You are currently unable to contact {company} through this service."
 
 # Saved replies for /saved send. More can be added live with /saved add.
-# Placeholders: {company} {customer} {department} {ticket} {staff}
+# Placeholders: {company} {member} {department} {ticket} {staff}
 saved_replies:
-  greeting: "Hello {customer}, my name is {staff} from {company}. I will be assisting you today."
+  greeting: "Hello {member}, my name is {staff} from {company}. I will be assisting you today."
   more-information: "Thank you for your message. Could you please provide some further details so that we can look into this for you?"
   investigating: "Thank you for your patience. We are looking into this and will update you as soon as we have more information."
   resolved: "We are pleased to confirm that this matter has been resolved. Please let us know if there is anything else we can help with."

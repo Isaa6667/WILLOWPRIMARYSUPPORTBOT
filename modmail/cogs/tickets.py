@@ -56,7 +56,7 @@ class Tickets(commands.Cog):
         await self.service.reply(ticket, interaction.user, text, files, anonymous=anonymous)
         await interaction.delete_original_response()
 
-    @app_commands.command(description="Reply to the customer")
+    @app_commands.command(description="Reply to the member")
     @app_commands.describe(message="Your reply", attachment="A file to include", anonymous="Sign as the department instead of your name")
     async def reply(
         self, interaction: discord.Interaction, message: Text,
@@ -64,14 +64,14 @@ class Tickets(commands.Cog):
     ) -> None:
         await self._send_reply(interaction, message, [attachment] if attachment else [], anonymous)
 
-    @app_commands.command(description="Add an internal note that the customer cannot see")
+    @app_commands.command(description="Add an internal note that the member cannot see")
     async def note(self, interaction: discord.Interaction, message: Text) -> None:
         await interaction.response.defer(ephemeral=True, thinking=True)
         ticket = await self.service.staff_ticket(interaction)
         await self.service.note(ticket, interaction.user, message)
         if ticket.shared:
             await interaction.followup.send(
-                "Note saved to the staff transcript and log channel. The customer cannot see it.", ephemeral=True
+                "Note saved to the staff transcript and log channel. The member cannot see it.", ephemeral=True
             )
         else:
             await interaction.delete_original_response()
@@ -108,8 +108,9 @@ class Tickets(commands.Cog):
         await self.service.staff_ticket(interaction)
         await interaction.response.send_modal(views.CloseModal(self.bot))
 
-    @app_commands.command(description="Start a conversation with a customer")
+    @app_commands.command(description="Start a conversation with a member")
     @app_commands.autocomplete(department=department_choices)
+    @app_commands.rename(customer="member")
     async def contact(
         self, interaction: discord.Interaction, customer: discord.Member, department: str,
         subject: app_commands.Range[str, 1, 100],
@@ -123,7 +124,8 @@ class Tickets(commands.Cog):
         ticket = await self.service.open_ticket(customer, target, subject, opened_by=interaction.user)
         await interaction.followup.send(f"Opened {ticket.reference} in <#{ticket.channel_id}>.", ephemeral=True)
 
-    @app_commands.command(description="Show a customer's previous enquiries")
+    @app_commands.command(description="Show a member's previous enquiries")
+    @app_commands.rename(customer="member")
     async def history(self, interaction: discord.Interaction, customer: discord.User) -> None:
         lines = []
         for ticket in await self.bot.db.user_tickets(customer.id):
@@ -165,7 +167,8 @@ class Tickets(commands.Cog):
             else "The status was saved, but no support message has been set up to show it.", ephemeral=True,
         )
 
-    @app_commands.command(description="Stop a customer from opening tickets")
+    @app_commands.command(description="Stop a member from opening tickets")
+    @app_commands.rename(customer="member")
     async def block(self, interaction: discord.Interaction, customer: discord.User, reason: app_commands.Range[str, 1, 500]) -> None:
         if self.service.is_staff(customer):
             raise TicketError("Staff cannot be blocked.")
@@ -173,20 +176,21 @@ class Tickets(commands.Cog):
         await interaction.response.send_message(f"{customer.name} has been blocked.", ephemeral=True)
         await self.service.log(self.service.embed(
             f"{customer.name} ({customer.id}) was blocked by {interaction.user.display_name}.\nReason: {reason}",
-            title="Customer blocked",
+            title="Member blocked",
         ))
 
-    @app_commands.command(description="Allow a blocked customer to open tickets again")
+    @app_commands.command(description="Allow a blocked member to open tickets again")
+    @app_commands.rename(customer="member")
     async def unblock(self, interaction: discord.Interaction, customer: discord.User) -> None:
         if not await self.bot.db.unblock(customer.id):
             raise TicketError(f"{customer.name} is not blocked.")
         await interaction.response.send_message(f"{customer.name} has been unblocked.", ephemeral=True)
         await self.service.log(self.service.embed(
             f"{customer.name} ({customer.id}) was unblocked by {interaction.user.display_name}.",
-            title="Customer unblocked",
+            title="Member unblocked",
         ))
 
-    @saved.command(name="send", description="Send a saved reply to the customer")
+    @saved.command(name="send", description="Send a saved reply to the member")
     @app_commands.autocomplete(name=reply_choices)
     async def saved_send(self, interaction: discord.Interaction, name: str) -> None:
         text = (await self._replies()).get(name.lower())
@@ -205,7 +209,7 @@ class Tickets(commands.Cog):
         ), ephemeral=True)
 
     @saved.command(name="add", description="Create or replace a saved reply")
-    @app_commands.describe(text="May include {company} {customer} {department} {ticket} {staff}")
+    @app_commands.describe(text="May include {company} {member} {department} {ticket} {staff}")
     async def saved_add(self, interaction: discord.Interaction, name: app_commands.Range[str, 1, 50], text: Text) -> None:
         await self.bot.db.save_reply(name.lower(), text)
         await interaction.response.send_message(f"Saved reply '{name.lower()}' has been stored.", ephemeral=True)

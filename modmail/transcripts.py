@@ -28,7 +28,7 @@ article.system{background:transparent;border-style:dashed;color:#5b6472}
 .files{font-size:13px;color:#5b6472;margin-top:8px}
 footer{padding:0 24px 32px;font-size:13px;color:#5b6472}
 """
-LABELS = {"customer": "Customer", "staff": "Staff", "note": "Internal", "system": "System"}
+LABELS = {"customer": "Member", "staff": "Staff", "note": "Internal", "system": "System"}
 
 
 def _stamp(value: int | None) -> str:
@@ -40,18 +40,18 @@ def _stamp(value: int | None) -> str:
 def render(
     ticket: Ticket, messages: list[StoredMessage], brand: Brand, department: str, *, internal: bool
 ) -> str:
-    """The customer copy (internal=False) leaves out notes and real staff names."""
+    """The member copy (internal=False) leaves out notes and real staff names."""
     red, green, blue = brand.color >> 16, brand.color >> 8 & 255, brand.color & 255
     on_brand = "#1d2129" if red * 299 + green * 587 + blue * 114 > 150_000 else "#ffffff"
 
     details = [
-        ("Reference", ticket.reference), ("Customer", ticket.user_name), ("Department", department),
+        ("Reference", ticket.reference), ("Member", ticket.user_name), ("Department", department),
         ("Subject", ticket.subject or "Not specified"),
         ("Opened", _stamp(ticket.created_at)), ("Closed", _stamp(ticket.closed_at)),
     ]
     if internal:
         details += [
-            ("Customer ID", str(ticket.user_id)), ("Priority", ticket.priority.title()),
+            ("Member ID", str(ticket.user_id)), ("Priority", ticket.priority.title()),
             ("Assigned to", ticket.assignee_name or "Unassigned"),
             ("Closed by", ticket.closed_by or "Not recorded"),
             ("Reason", ticket.close_reason or "Not specified"),
@@ -67,13 +67,13 @@ def render(
         if message.attachments:
             files = f'<div class="files">Attachments: {escape(", ".join(message.attachments))}</div>'
         articles.append(
-            f'<article class="{message.kind}"><div class="meta"><strong>{escape(name)}</strong>'
+            f'<article class="{"member" if message.kind == "customer" else message.kind}"><div class="meta"><strong>{escape(name)}</strong>'
             f"<span>{LABELS[message.kind]}</span><span>{_stamp(message.created_at)}</span></div>"
             f'<div class="body">{escape(message.content)}</div>{files}</article>'
         )
 
     logo = f'<img src="{escape(brand.logo_url)}" alt="">' if brand.logo_url else ""
-    scope = "Internal record. Contains staff notes." if internal else "Customer copy."
+    scope = "Internal record. Contains staff notes." if internal else "Member copy."
     credit = f" {escape(brand.vendor_credit)}" if brand.vendor_credit else ""
     return (
         f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'

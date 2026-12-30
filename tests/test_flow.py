@@ -357,3 +357,21 @@ def test_departments_stay_separate_without_a_support_role():
                 await x.bot.install()
             assert not x.bot.is_configured
     asyncio.run(run())
+
+
+def test_visible_text_never_says_customer():
+    async def run():
+        async with running_bot() as x:
+            with patch("discord.ext.tasks.Loop.start"):
+                for cog in COGS:
+                    await x.bot.load_extension(cog)
+            assert "customer" not in str([c.to_dict(x.bot.tree) for c in x.bot.tree.get_commands()]).lower()
+            ticket = await x.service.open_ticket(x.user, x.bot.config.department("sales"), details="Hello")
+            await x.service.reply(ticket, x.staff, "Hello")
+            await x.service.note(ticket, x.staff, "Note")
+            await x.service.close(ticket, "Alex", "Done")
+            page = x.logs.send.call_args.kwargs["file"].fp.read().decode()
+            calls = [*x.channel.send.call_args_list, *x.logs.send.call_args_list, *x.user.send.call_args_list]
+            shown = str([c.kwargs["embed"].to_dict() for c in calls]) + page
+            assert "customer" not in shown.lower()
+    asyncio.run(run())

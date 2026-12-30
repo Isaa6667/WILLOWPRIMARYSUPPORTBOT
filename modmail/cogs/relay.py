@@ -54,7 +54,7 @@ class Relay(commands.Cog):
             else:
                 await self._prompt(message, self.bot.config.messages.greeting, views.DirectView(self.bot))
         except discord.HTTPException:
-            log.exception("Could not process a customer message")
+            log.exception("Could not process a member message")
             try:
                 await message.reply(embed=self.service.embed(
                     "Your message could not be delivered to our team. Please send it again shortly."
@@ -108,7 +108,7 @@ class Relay(commands.Cog):
         ticket = await self.bot.db.open_ticket_for_user(after.author.id)
         if ticket and not ticket.shared:
             await self.service.event(
-                ticket, "The customer edited a message.\n\n"
+                ticket, "The member edited a message.\n\n"
                 f"Before: {shorten(before.content, 1900)}\n\nAfter: {shorten(after.content, 1900)}"
             )
 
@@ -116,7 +116,7 @@ class Relay(commands.Cog):
     async def on_member_remove(self, member: discord.Member) -> None:
         if member.guild.id == self.bot.guild_id:
             if ticket := await self.bot.db.open_ticket_for_user(member.id):
-                await self.service.event(ticket, "The customer has left the server. Replies may not be delivered.")
+                await self.service.event(ticket, "The member has left the server. Replies may not be delivered.")
 
     @commands.Cog.listener()
     async def on_guild_channel_delete(self, channel: discord.abc.GuildChannel) -> None:
@@ -172,7 +172,7 @@ class Relay(commands.Cog):
                     allowed_mentions=discord.AllowedMentions(roles=True),
                 )
 
-        # Only the customer's silence counts; tickets awaiting staff stay open.
+        # Only the member's silence counts; tickets awaiting staff stay open.
         if not options.inactivity_warning_hours or not ticket.last_staff_at:
             return
         if ticket.last_customer_at > ticket.last_staff_at:
@@ -180,7 +180,7 @@ class Relay(commands.Cog):
         if ticket.warned_at:
             hours = options.inactivity_close_hours
             if hours and now - ticket.warned_at >= hours * 3600:
-                await self._close(ticket, "Closed automatically after no response from the customer.")
+                await self._close(ticket, "Closed automatically after no response from the member.")
         elif now - ticket.last_staff_at >= options.inactivity_warning_hours * 3600:
             await self.bot.db.update_ticket(ticket.id, warned_at=now)
             try:
@@ -194,7 +194,7 @@ class Relay(commands.Cog):
                 else:
                     user = self.bot.get_user(ticket.user_id) or await self.bot.fetch_user(ticket.user_id)
                     await user.send(embed=reminder)
-                await self.service.event(ticket, "An inactivity reminder was sent to the customer.")
+                await self.service.event(ticket, "An inactivity reminder was sent to the member.")
             except discord.Forbidden:
                 await self.service.event(ticket, "An inactivity reminder could not be delivered.")
 

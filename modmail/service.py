@@ -94,13 +94,13 @@ class TicketService:
         }
         if ticket:
             values |= {
-                "customer": ticket.user_name, "ticket": ticket.reference,
+                "member": ticket.user_name, "customer": ticket.user_name, "ticket": ticket.reference,
                 "department": self.bot.config.department(ticket.department).name,
             }
         return fill(template, **values, **extra)
 
     def header(self, ticket: Ticket, history: int) -> discord.Embed:
-        if ticket.shared:  # The customer reads this one, so it holds no internal details
+        if ticket.shared:  # The member reads this one, so it holds no internal details
             embed = self.embed(self._welcome(ticket), title=ticket.subject or ticket.reference)
             embed.add_field(name="Reference", value=ticket.reference)
             embed.add_field(name="Department", value=self.bot.config.department(ticket.department).name)
@@ -109,16 +109,16 @@ class TicketService:
             return embed
         embed = self.embed(title=f"{ticket.reference}  |  {ticket.user_name}")
         embed.description = ticket.subject or None
-        embed.add_field(name="Customer", value=f"<@{ticket.user_id}>\n{ticket.user_id}")
+        embed.add_field(name="Member", value=f"<@{ticket.user_id}>\n{ticket.user_id}")
         embed.add_field(name="Department", value=self.bot.config.department(ticket.department).name)
         embed.add_field(name="Priority", value=ticket.priority.title())
         embed.add_field(name="Assigned to", value=ticket.assignee_name or "Unassigned")
         embed.add_field(name="Opened", value=f"<t:{ticket.created_at}:f>")
         embed.add_field(name="Previous enquiries", value=str(history))
         if self.bot.config.tickets.reply_mode == "auto":
-            guide = f"Messages here are sent to the customer. Start with {self.bot.config.tickets.internal_prefix} to keep one internal."
+            guide = f"Messages here are sent to the member. Start with {self.bot.config.tickets.internal_prefix} to keep one internal."
         else:
-            guide = "Messages here are internal. Use the Reply button or /reply to answer the customer."
+            guide = "Messages here are internal. Use the Reply button or /reply to answer the member."
         embed.add_field(name="How to respond", value=guide, inline=False)
         return embed
 
@@ -223,7 +223,7 @@ class TicketService:
                 raise TicketError("This service is not available yet. Please try again later.")
             if await self.db.is_blocked(user.id):
                 raise TicketError(
-                    "This customer is blocked. Use /unblock first." if opened_by
+                    "This member is blocked. Use /unblock first." if opened_by
                     else self.text(self.bot.config.messages.blocked)
                 )
             if existing := await self.db.open_ticket_for_user(user.id):
@@ -260,14 +260,14 @@ class TicketService:
                         log.warning("Could not remove channel %s", channel.id)
                 if isinstance(error, discord.Forbidden) and error.code == 50007:
                     raise TicketError(
-                        "The customer does not accept direct messages." if opened_by else
+                        "The member does not accept direct messages." if opened_by else
                         "We could not send you a direct message. Please allow direct messages "
                         "from this server in your privacy settings and try again."
                     ) from None
                 log.exception("Could not open a ticket")
                 raise TicketError("Your enquiry could not be opened. Please try again shortly.") from error
             ticket = await self.db.get_ticket(ticket.id)
-            origin = f"Opened by {opened_by.display_name}" if opened_by else "Opened by the customer"
+            origin = f"Opened by {opened_by.display_name}" if opened_by else "Opened by the member"
             await self.db.add_message(ticket.id, "system", self.bot.user.id, "System", f"{origin} in {department.name}.")
             if details:
                 await self._post_customer(ticket, user, details, [])
@@ -286,12 +286,12 @@ class TicketService:
     async def _create_channel(
         self, ticket: Ticket, department: Department, user: discord.abc.User
     ) -> discord.TextChannel:
-        name = re.sub(r"[^a-z0-9-]+", "-", ticket.user_name.lower()).strip("-") or "customer"
+        name = re.sub(r"[^a-z0-9-]+", "-", ticket.user_name.lower()).strip("-") or "member"
         return await self.bot.guild.create_text_channel(
             f"{ticket.id:05d}-{name}", category=self._category(department), 
             overwrites=self._overwrites(department, user if ticket.shared else None),
             topic=f"{ticket.reference} | {department.name}"
-            + ("" if ticket.shared else f" | Customer {ticket.user_id}"),
+            + ("" if ticket.shared else f" | Member {ticket.user_id}"),
         )
 
     def _welcome(self, ticket: Ticket) -> str:
@@ -334,7 +334,7 @@ class TicketService:
         channel = self.bot.get_channel(ticket.channel_id)
         embed = discord.Embed(description=content or None, color=0x5B6472, timestamp=discord.utils.utcnow())
         embed.set_author(name=user.name, icon_url=user.display_avatar.url)
-        embed.set_footer(text="Customer")
+        embed.set_footer(text="Member")
         await self._send(channel, embed, files, self.bot.guild.filesize_limit)
         await self.db.add_message(ticket.id, "customer", user.id, user.name, content, [f.name for f in files])
 
@@ -342,7 +342,7 @@ class TicketService:
         self, ticket: Ticket, author: discord.Member, content: str,
         attachments: Sequence[discord.Attachment] = (), *, anonymous: bool = False, echo: bool = True,
     ) -> None:
-        """Send a staff reply. Nothing is recorded unless the customer received it."""
+        """Send a staff reply. Nothing is recorded unless the member received it."""
         files = await download(attachments)
         if not content and not files:
             raise TicketError("There is nothing to send.")
@@ -373,7 +373,7 @@ class TicketService:
                 if ticket.shared:
                     raise TicketError("Not delivered. The bot cannot post in this channel.") from None
                 raise TicketError(
-                    "Not delivered. The customer has blocked the bot, disabled direct messages or left the server."
+                    "Not delivered. The member has blocked the bot, disabled direct messages or left the server."
                 ) from None
             except discord.HTTPException as error:
                 log.warning("Reply on %s failed: %s", ticket.reference, error)
@@ -384,7 +384,7 @@ class TicketService:
             if echo and channel and not ticket.shared:
                 copy = embed.copy()
                 copy.set_author(name=author.display_name, icon_url=author.display_avatar.url)
-                copy.set_footer(text="Sent to customer" if named else f"Sent to customer as {public_name}")
+                copy.set_footer(text="Sent to member" if named else f"Sent to member as {public_name}")
                 try:
                     await self._send(channel, copy, files, self.bot.guild.filesize_limit)
                 except discord.HTTPException:
@@ -393,8 +393,8 @@ class TicketService:
     async def note(self, ticket: Ticket, author: discord.Member, content: str) -> None:
         embed = discord.Embed(description=content, color=0xB7791F, timestamp=discord.utils.utcnow())
         embed.set_author(name=author.display_name, icon_url=author.display_avatar.url)
-        embed.set_footer(text="Internal note, not visible to the customer")
-        if ticket.shared:  # The customer can read the channel, so notes go to the log
+        embed.set_footer(text="Internal note, not visible to the member")
+        if ticket.shared:  # The member can read the channel, so notes go to the log
             embed.title = f"{ticket.reference} note"
             await self.log(embed)
         else:
@@ -471,10 +471,10 @@ class TicketService:
                     view=views.rating_view(ticket.id),
                 )
         except discord.HTTPException:
-            log.info("Customer could not be told that %s closed", ticket.reference)
+            log.info("Member could not be told that %s closed", ticket.reference)
 
         entry = self.embed(title=f"{ticket.reference} closed")
-        entry.add_field(name="Customer", value=f"{ticket.user_name}\n{ticket.user_id}")
+        entry.add_field(name="Member", value=f"{ticket.user_name}\n{ticket.user_id}")
         entry.add_field(name="Department", value=department)
         entry.add_field(name="Assigned to", value=ticket.assignee_name or "Unassigned")
         entry.add_field(name="Closed by", value=closed_by)
