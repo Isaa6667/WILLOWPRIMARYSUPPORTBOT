@@ -87,9 +87,8 @@ class Relay(commands.Cog):
                 ticket.id, "staff" if staff else "customer", message.author.id, message.author.display_name, text, names
             )
             return
-        if options.reply_mode == "command" or text.startswith(options.internal_prefix):
-            if options.reply_mode == "auto":
-                text = text.removeprefix(options.internal_prefix).strip()
+        if text.startswith(options.internal_prefix):
+            text = text.removeprefix(options.internal_prefix).strip()
             await self.bot.db.add_message(
                 ticket.id, "note", message.author.id, message.author.display_name, text, names
             )

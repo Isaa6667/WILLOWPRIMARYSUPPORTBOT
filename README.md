@@ -9,7 +9,7 @@ This guide is for you, the operator. Clients never need these files: they only s
 - Two modes: private modmail, or ticket channels opened from a button
 - A public support message with live status, information and rules, in both modes
 - Departments with their own staff roles and channel categories, and transfers between them
-- Named or anonymous replies, internal notes, saved replies and attachments
+- Replies by typing in the ticket channel, internal notes, saved replies and attachments
 - Assignment, priorities and first response alerts that respect business hours
 - Out-of-hours replies, inactivity reminders and automatic closing
 - Branded HTML transcripts: a full record for staff, a clean copy for the customer
@@ -42,7 +42,7 @@ Set `mode` in the configuration file and restart.
 | --- | --- | --- |
 | Customer starts by | Messaging the bot | Pressing the button in the panel channel |
 | Conversation happens in | Direct messages, relayed by the bot | A private channel shared with staff |
-| Ordinary staff messages | Internal, unless `reply_mode` is `auto` | Seen by the customer |
+| Staff messages in the channel | Sent to the customer, unless they start with `//` | Seen by the customer |
 | Internal notes | Shown in the ticket channel | Sent to the log channel |
 
 Tickets already open when you switch finish in the mode they started in.
@@ -74,14 +74,14 @@ Put a client's banner images in `assets/` and name them under `panel`. The text 
 
 | Command | Purpose |
 | --- | --- |
-| `/reply`, `/note`, `/saved send` | Answer the customer or add an internal note |
+| `/note`, `/saved send` | Add an internal note or send a saved reply |
 | `/assign`, `/transfer`, `/priority`, `/close` | Manage the current ticket |
 | `/contact`, `/history` | Start a conversation or look up a customer |
 | `/saved list`, `/saved add`, `/saved remove` | Manage saved replies |
 | `/status` | Update the public support status |
 | `/block`, `/unblock` | Control who can open tickets |
 
-In modmail mode, ordinary messages typed in a ticket channel are internal and are kept in the staff transcript by default. Set `reply_mode: auto` to send them to the customer instead.
+To answer in modmail mode, type in the ticket channel. Messages that start with `//` stay internal and are kept in the staff transcript. Change this prefix with `internal_prefix`.
 
 ## Data
 

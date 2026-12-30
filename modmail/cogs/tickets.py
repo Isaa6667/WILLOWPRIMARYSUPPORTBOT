@@ -50,20 +50,6 @@ class Tickets(commands.Cog):
                 return department
         raise TicketError("Unknown department. Choose one from the list.")
 
-    async def _send_reply(self, interaction, text, files=(), anonymous=False) -> None:
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        ticket = await self.service.staff_ticket(interaction)
-        await self.service.reply(ticket, interaction.user, text, files, anonymous=anonymous)
-        await interaction.delete_original_response()
-
-    @app_commands.command(description="Reply to the member")
-    @app_commands.describe(message="Your reply", attachment="A file to include", anonymous="Sign as the department instead of your name")
-    async def reply(
-        self, interaction: discord.Interaction, message: Text,
-        attachment: discord.Attachment | None = None, anonymous: bool = False,
-    ) -> None:
-        await self._send_reply(interaction, message, [attachment] if attachment else [], anonymous)
-
     @app_commands.command(description="Add an internal note that the member cannot see")
     async def note(self, interaction: discord.Interaction, message: Text) -> None:
         await interaction.response.defer(ephemeral=True, thinking=True)
@@ -199,7 +185,9 @@ class Tickets(commands.Cog):
         ticket = await self.service.staff_ticket(interaction)
         named = self.bot.config.tickets.show_staff_names
         staff = interaction.user.display_name if named else "the support team"
-        await self._send_reply(interaction, shorten(self.service.text(text, ticket, staff=staff), 4000))
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        await self.service.reply(ticket, interaction.user, shorten(self.service.text(text, ticket, staff=staff), 4000))
+        await interaction.delete_original_response()
 
     @saved.command(name="list", description="Show all saved replies")
     async def saved_list(self, interaction: discord.Interaction) -> None:

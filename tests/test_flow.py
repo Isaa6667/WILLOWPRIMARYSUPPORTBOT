@@ -28,9 +28,8 @@ def text_of(call):
 
 
 @asynccontextmanager
-async def running_bot(mode="command", kind="modmail"):
+async def running_bot(kind="modmail"):
     config = load_config(ROOT / "presets/general.yaml")
-    object.__setattr__(config.tickets, "reply_mode", mode)
     object.__setattr__(config, "mode", kind)
     bot = ModmailBot(config, Database(":memory:"), GUILD)
     await bot.db.connect()
@@ -81,7 +80,8 @@ def test_full_ticket():
             assert await x.service.relay_customer(dm(x.user, "More detail"))
             await x.service.note(ticket, x.staff, "Private remark")
             await x.service.reply(ticket, x.staff, "Hello Sam")
-            await x.service.reply(ticket, x.staff, "Second", anonymous=True)
+            object.__setattr__(x.bot.config.tickets, "show_staff_names", False)
+            await x.service.reply(ticket, x.staff, "Second")
             assert x.user.send.call_args.kwargs["embed"].author.name == "Sales Team"
             assert not any("Private" in text_of(c) for c in x.user.send.call_args_list)
 
@@ -130,12 +130,10 @@ def test_channel_is_kept_if_the_transcript_cannot_be_saved():
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("mode, text, delivered", [
-    ("command", "internal chat", False), ("auto", "// internal chat", False), ("auto", "Hello", True),
-])
-def test_staff_channel_messages(mode, text, delivered):
+@pytest.mark.parametrize("text, delivered", [("// internal chat", False), ("Hello", True)])
+def test_staff_channel_messages(text, delivered):
     async def run():
-        async with running_bot(mode) as x:
+        async with running_bot() as x:
             await x.service.open_ticket(x.user, x.bot.config.department("sales"))
             x.user.send.reset_mock()
             with patch("discord.ext.tasks.Loop.start"):
@@ -195,8 +193,8 @@ def test_commands_are_valid():
                 for cog in COGS:
                     await x.bot.load_extension(cog)
             names = {c.to_dict(x.bot.tree)["name"] for c in x.bot.tree.get_commands()}
-            assert {"reply", "close", "transfer", "saved", "history", "status"} <= names
-            assert not {"setup", "panel", "branding", "report", "guide"} & names
+            assert {"note", "close", "transfer", "saved", "history", "status"} <= names
+            assert not {"setup", "panel", "branding", "report", "guide", "reply"} & names
     asyncio.run(run())
 
 

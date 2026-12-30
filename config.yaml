@@ -52,11 +52,8 @@ business_hours:
   sunday: "closed"
 
 tickets:
-  # Modmail only.
-  # command: staff chat in a ticket stays internal; use /reply to answer.
-  # auto:    every staff message goes to the member unless it starts with
-  #          internal_prefix.
-  reply_mode: command
+  # Modmail only. Staff messages in a ticket channel are sent to the member,
+  # unless they start with this. /note also keeps a message internal.
   internal_prefix: "//"
   show_staff_names: true
   customer_can_close: true
@@ -87,8 +84,6 @@ panel:
     - title: "Support Rules"
       text: |-
         Whilst we are assisting you, please treat our support team with respect. You will always be treated respectfully, and we expect the same in return. Failure to do so may result in your ticket being closed.
-
-        Tickets that remain inactive for 7 days will be automatically closed. A reminder will be sent before closure to give you the opportunity to respond. If no reply is received, the ticket will be marked as inactive and closed.
 
 # Placeholders: {company} {member} {department} {ticket} {hours} {next_open}
 messages:

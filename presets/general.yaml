@@ -58,11 +58,8 @@ business_hours:
   sunday: "closed"
 
 tickets:
-  # Modmail only.
-  # command: staff chat in a ticket stays internal; use /reply to answer.
-  # auto:    every staff message goes to the customer unless it starts with
-  #          internal_prefix.
-  reply_mode: command
+  # Modmail only. Staff messages in a ticket channel are sent to the member,
+  # unless they start with this. /note also keeps a message internal.
   internal_prefix: "//"
   show_staff_names: true
   customer_can_close: true

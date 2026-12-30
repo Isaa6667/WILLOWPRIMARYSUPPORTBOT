@@ -55,22 +55,16 @@ class BaseModal(ui.Modal):
 
 # Staff
 
-class TextModal(BaseModal):
-    """A multi-line form for replies and internal notes."""
+class NoteModal(BaseModal):
+    content = ui.TextInput(label="Note", style=discord.TextStyle.paragraph, max_length=4000)
 
-    content = ui.TextInput(label="Message", style=discord.TextStyle.paragraph, max_length=4000)
-
-    def __init__(self, bot: ModmailBot, internal: bool):
-        super().__init__(bot, "Internal note" if internal else "Reply to member")
-        self.internal = internal
+    def __init__(self, bot: ModmailBot):
+        super().__init__(bot, "Internal note")
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True, thinking=True)
         ticket = await self.bot.service.staff_ticket(interaction)
-        if self.internal:
-            await self.bot.service.note(ticket, interaction.user, self.content.value)
-        else:
-            await self.bot.service.reply(ticket, interaction.user, self.content.value)
+        await self.bot.service.note(ticket, interaction.user, self.content.value)
         await interaction.delete_original_response()
 
 
@@ -103,15 +97,10 @@ class CloseModal(BaseModal):
 
 
 class TicketControls(BaseView):
-    @ui.button(label="Reply", style=discord.ButtonStyle.primary, custom_id="ticket:reply")
-    async def reply(self, interaction: discord.Interaction, _) -> None:
-        await self.bot.service.staff_ticket(interaction)
-        await interaction.response.send_modal(TextModal(self.bot, internal=False))
-
     @ui.button(label="Internal note", style=discord.ButtonStyle.secondary, custom_id="ticket:note")
     async def note(self, interaction: discord.Interaction, _) -> None:
         await self.bot.service.staff_ticket(interaction)
-        await interaction.response.send_modal(TextModal(self.bot, internal=True))
+        await interaction.response.send_modal(NoteModal(self.bot))
 
     @ui.button(label="Claim", style=discord.ButtonStyle.secondary, custom_id="ticket:claim")
     async def claim(self, interaction: discord.Interaction, _) -> None:

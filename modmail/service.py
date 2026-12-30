@@ -115,10 +115,11 @@ class TicketService:
         embed.add_field(name="Assigned to", value=ticket.assignee_name or "Unassigned")
         embed.add_field(name="Opened", value=f"<t:{ticket.created_at}:f>")
         embed.add_field(name="Previous enquiries", value=str(history))
-        if self.bot.config.tickets.reply_mode == "auto":
-            guide = f"Messages here are sent to the member. Start with {self.bot.config.tickets.internal_prefix} to keep one internal."
-        else:
-            guide = "Messages here are internal. Use the Reply button or /reply to answer the member."
+        prefix = self.bot.config.tickets.internal_prefix
+        guide = (
+            "Type in this channel to reply. Your messages are sent to the member.\n"
+            f"Start a message with {prefix} or use Internal note to keep it between staff."
+        )
         embed.add_field(name="How to respond", value=guide, inline=False)
         return embed
 
@@ -340,7 +341,7 @@ class TicketService:
 
     async def reply(
         self, ticket: Ticket, author: discord.Member, content: str,
-        attachments: Sequence[discord.Attachment] = (), *, anonymous: bool = False, echo: bool = True,
+        attachments: Sequence[discord.Attachment] = (), *, echo: bool = True,
     ) -> None:
         """Send a staff reply. Nothing is recorded unless the member received it."""
         files = await download(attachments)
@@ -351,7 +352,7 @@ class TicketService:
             if ticket is None or ticket.status != "open":
                 raise TicketError("This ticket has been closed.")
             department = self.bot.config.department(ticket.department).name
-            named = self.bot.config.tickets.show_staff_names and not anonymous
+            named = self.bot.config.tickets.show_staff_names
             public_name = author.display_name if named else f"{department} Team"
             embed = self.embed(content)
             embed.timestamp = discord.utils.utcnow()

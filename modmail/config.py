@@ -84,7 +84,6 @@ class Department:
 
 @dataclass(frozen=True)
 class TicketOptions:
-    reply_mode: str = "command"
     internal_prefix: str = "//"
     show_staff_names: bool = True
     customer_can_close: bool = True
@@ -298,10 +297,8 @@ def parse_config(data: Any) -> Config:
     if len(brand.company_name) > 80:
         raise ConfigError("'brand.company_name' must be 80 characters or fewer.")
     options = _build(TicketOptions, data.get("tickets") or {}, "tickets")
-    if options.reply_mode not in ("command", "auto"):
-        raise ConfigError("'tickets.reply_mode' must be command or auto.")
-    if options.reply_mode == "auto" and not options.internal_prefix.strip():
-        raise ConfigError("'tickets.internal_prefix' is required when reply_mode is auto.")
+    if not options.internal_prefix.strip():
+        raise ConfigError("'tickets.internal_prefix' cannot be blank.")
     replies = data.get("saved_replies") or {}
     if not isinstance(replies, dict) or not all(isinstance(v, str) for v in replies.values()):
         raise ConfigError("'saved_replies' must be a list of name: text pairs.")
