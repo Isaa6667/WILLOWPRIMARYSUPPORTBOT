@@ -1,0 +1,109 @@
+# Client configuration. Restart the bot after editing.
+
+# modmail: customers message the bot privately, and staff answer from a private
+#          channel that the customer never sees.
+# tickets: customers press a button in a public channel, and a private channel
+#          opens where the customer and staff talk directly.
+mode: modmail
+
+# Right-click an item in Discord with Developer Mode enabled to copy its ID.
+server:
+  support_role_id: 0           # Optional. Staff role that sees every department
+  category_id: 0               # Where ticket channels go. 0 creates one
+  log_channel_id: 1469399506712920264            # Private channel for transcripts. 0 creates one
+  panel_channel_id: 1555342292632739990          # Public channel for the support message. Required for tickets
+
+brand:
+  company_name: "Willow Primary School"
+  color: "#215732"
+  logo_url: ""                 # Direct https link to an image, or leave blank
+  status: "Customer support"
+  vendor_credit: ""            # Your bot company, shown at the foot of transcripts
+
+# Customers choose one of these when they make contact (1 to 25).
+# role_ids: Discord roles that handle the department. Required for each one
+# unless support_role_id is set above.
+departments:
+  - key: senior-leadership
+    name: "Senior Leadership Team"
+    description: "Contact the Senior Leadership Team"
+    role_ids: []
+    category_id: 1555505290781265950
+  - key: headship
+    name: "Headship"
+    description: "Contact the Headship team"
+    role_ids: []
+    category_id: 1555505371341262879
+  - key: executive-leadership
+    name: "Executive Leadership Team"
+    description: "Contact the Executive Leadership Team"
+    role_ids: []
+    category_id: 1587853450257899631
+
+business_hours:
+  enabled: false
+  timezone: "America/New_York"
+  monday: "09:00-17:00"
+  tuesday: "09:00-17:00"
+  wednesday: "09:00-17:00"
+  thursday: "09:00-17:00"
+  friday: "09:00-17:00"
+  saturday: "closed"
+  sunday: "closed"
+
+tickets:
+  # Modmail only.
+  # command: staff chat in a ticket stays internal; use /reply to answer.
+  # auto:    every staff message goes to the customer unless it starts with
+  #          internal_prefix.
+  reply_mode: command
+  internal_prefix: "//"
+  show_staff_names: true
+  customer_can_close: true
+  send_transcript_to_customer: true
+  ask_for_rating: true
+  # Set any of these to 0 to turn the feature off.
+  first_response_target_minutes: 0   # Counted in business hours only
+  inactivity_warning_hours: 0        # After a staff reply goes unanswered
+  inactivity_close_hours: 0           # After the warning is sent
+
+# The public support message, posted in panel_channel_id. Works in both modes.
+# Its status section is updated live with /status.
+# Placeholders: {company} {hours} {bot}
+panel:
+  title: "Contact {company}"
+  tickets_description: "Our team is here to help. Select the button below to open a private ticket."
+  modmail_description: "Our team is here to help. Send a direct message to {bot} to start a private conversation."
+  button: "Open a ticket"        # Tickets mode only
+  banner: "assets/willow/contact-us.png"                     # Image file at the top, or leave blank
+  footer_banner: "assets/willow/school-support.png"              # Image file at the bottom, or leave blank
+  status_title: "School Support Services"
+  divider: true                  # Coloured line under each section
+  sections:
+    - title: "Information"
+      text: |-
+        Please allow up to 10 hours for our support team to respond to your initial enquiry. This does not include any additional wait times that may occur while your ticket is being handled.
+        Our support team works around the clock to provide a fast, professional, and helpful service to our community. We appreciate your patience while we review your request.
+    - title: "Support Rules"
+      text: |-
+        Whilst we are assisting you, please treat our support team with respect. You will always be treated respectfully, and we expect the same in return. Failure to do so may result in your ticket being closed.
+
+        Tickets that remain inactive for 7 days will be automatically closed. A reminder will be sent before closure to give you the opportunity to respond. If no reply is received, the ticket will be marked as inactive and closed.
+
+# Placeholders: {company} {customer} {department} {ticket} {hours} {next_open}
+messages:
+  greeting: "Thank you for contacting {company}. Please select the department that best matches your enquiry and we will connect you with the right team."
+  acknowledged: "Your enquiry has been received by our {department} team. Your reference is {ticket}. Replies will arrive in this conversation, and you can add further details at any time by sending another message."
+  out_of_hours: "Our office is currently closed. We will respond after we reopen {next_open}. Business hours: {hours}."
+  closed: "Your enquiry {ticket} has been closed. If you need anything further, please contact us again at any time."
+  inactivity_warning: "We have not heard back from you regarding {ticket}. If you still need assistance, please reply here. Otherwise this enquiry will be closed automatically."
+  rating: "How would you rate the service you received? 1 is poor and 5 is excellent."
+  blocked: "You are currently unable to contact {company} through this service."
+
+# Saved replies for /saved send. More can be added live with /saved add.
+# Placeholders: {company} {customer} {department} {ticket} {staff}
+saved_replies:
+  greeting: "Hello {customer}, my name is {staff} from {company}. I will be assisting you today."
+  more-information: "Thank you for your message. Could you please provide some further details so that we can look into this for you?"
+  investigating: "Thank you for your patience. We are looking into this and will update you as soon as we have more information."
+  resolved: "We are pleased to confirm that this matter has been resolved. Please let us know if there is anything else we can help with."

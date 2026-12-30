@@ -1,0 +1,109 @@
+# Client configuration. Restart the bot after editing.
+
+# modmail: customers message the bot privately, and staff answer from a private
+#          channel that the customer never sees.
+# tickets: customers press a button in a public channel, and a private channel
+#          opens where the customer and staff talk directly.
+mode: modmail
+
+# Right-click an item in Discord with Developer Mode enabled to copy its ID.
+server:
+  support_role_id: 0           # Optional. Staff role that sees every department
+  category_id: 0               # Main ticket category. 0 creates one
+  log_channel_id: 0            # Private channel for transcripts. 0 creates one
+  panel_channel_id: 0          # Public channel for the support message. Required for tickets
+
+brand:
+  company_name: "Example Software"
+  color: "#0F5C5C"
+  logo_url: ""                 # Direct https link to an image, or leave blank
+  status: "Product support"
+  vendor_credit: ""            # Your bot company, shown at the foot of transcripts
+
+# Customers choose one of these when they make contact (1 to 25).
+# role_ids: Discord roles that handle the department. Required for each one
+# unless support_role_id is set above.
+# category_id: Discord category where these tickets open. 0 uses the main one.
+departments:
+  - key: technical
+    name: "Technical Support"
+    description: "Errors, outages and product questions"
+    role_ids: []
+    category_id: 0
+  - key: account
+    name: "Account and Billing"
+    description: "Access, subscriptions and invoices"
+    role_ids: []
+    category_id: 0
+  - key: sales
+    name: "Sales and Demonstrations"
+    description: "Plans, pricing and product demonstrations"
+    role_ids: []
+    category_id: 0
+  - key: security
+    name: "Security"
+    description: "Report a vulnerability or security concern"
+    role_ids: []
+    category_id: 0
+
+business_hours:
+  enabled: true
+  timezone: "America/New_York"
+  monday: "09:00-17:00"
+  tuesday: "09:00-17:00"
+  wednesday: "09:00-17:00"
+  thursday: "09:00-17:00"
+  friday: "09:00-17:00"
+  saturday: "closed"
+  sunday: "closed"
+
+tickets:
+  # Modmail only.
+  # command: staff chat in a ticket stays internal; use /reply to answer.
+  # auto:    every staff message goes to the customer unless it starts with
+  #          internal_prefix.
+  reply_mode: command
+  internal_prefix: "//"
+  show_staff_names: true
+  customer_can_close: true
+  send_transcript_to_customer: true
+  ask_for_rating: true
+  # Set any of these to 0 to turn the feature off.
+  first_response_target_minutes: 30    # Counted in business hours only
+  inactivity_warning_hours: 48         # After a staff reply goes unanswered
+  inactivity_close_hours: 24           # After the warning is sent
+
+# The public support message, posted in panel_channel_id. Works in both modes.
+# Its status section is updated live with /status.
+# Placeholders: {company} {hours} {bot}
+panel:
+  title: "Contact {company}"
+  tickets_description: "Our team is here to help. Select the button below to open a private ticket."
+  modmail_description: "Our team is here to help. Send a direct message to {bot} to start a private conversation."
+  button: "Open a ticket"        # Tickets mode only
+  banner: ""                     # Image file at the top, or leave blank
+  footer_banner: ""              # Image file at the bottom, or leave blank
+  status_title: "Support Status"
+  divider: true                  # Coloured line under each section
+  sections:
+    - title: "Information"
+      text: "We aim to respond to every enquiry as soon as possible. We appreciate your patience while we review your request."
+    - title: "Support Rules"
+      text: "Please treat our support team with respect. You will always be treated respectfully, and we expect the same in return."
+
+# Placeholders: {company} {customer} {department} {ticket} {hours} {next_open}
+messages:
+  greeting: "Thank you for contacting {company}. Please select the department that best matches your enquiry and we will connect you with the right team."
+  acknowledged: "Your enquiry has been received by our {department} team. Your reference is {ticket}. Replies will arrive in this conversation, and you can add further details at any time by sending another message."
+  out_of_hours: "Our office is currently closed. We will respond after we reopen {next_open}. Business hours: {hours}."
+  closed: "Your enquiry {ticket} has been closed. If you need anything further, please contact us again at any time."
+  inactivity_warning: "We have not heard back from you regarding {ticket}. If you still need assistance, please reply here. Otherwise this enquiry will be closed automatically."
+  rating: "How would you rate the service you received? 1 is poor and 5 is excellent."
+  blocked: "You are currently unable to contact {company} through this service."
+
+# Saved replies for /saved send. More can be added live with /saved add.
+# Placeholders: {company} {customer} {department} {ticket} {staff}
+saved_replies:
+  diagnostics: "Hello {customer}, so that we can investigate, please tell us which version you are using, the steps that lead to the problem and the full text of any error message."
+  escalated: "Your enquiry {ticket} has been passed to our engineering team. We will update you here as soon as we have more information."
+  resolved: "A fix is now available. Please confirm whether the problem is resolved for you."
