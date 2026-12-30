@@ -25,7 +25,8 @@ def test_supplied_configs_load(path):
 
 @pytest.mark.parametrize("section, key, value", [
     ("brand", "color", "blue"), ("brand", "logo_url", "http://x.com/a.png"), ("brand", "colour", "#000000"),
-    ("tickets", "internal_prefix", " "), ("tickets", "ask_for_rating", "yes"),
+    ("tickets", "internal_prefix", " "),
+    ("tickets", "command_prefix", "/"), ("tickets", "command_prefix", "a"), ("tickets", "ask_for_rating", "yes"),
     ("tickets", "inactivity_close_hours", -1), ("business_hours", "timezone", "Nowhere/City"),
     ("business_hours", "monday", "17:00-09:00"), ("messages", "greeting", ""),
 ])

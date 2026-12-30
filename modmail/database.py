@@ -87,8 +87,9 @@ class Ticket:
         return self.mode == "tickets"
 
     @property
-    def reference(self) -> str:
-        return f"REF-{self.id:05d}"
+    def log_name(self) -> str:
+        """For the operator's log only. Tickets have no visible reference number."""
+        return f"ticket {self.id}"
 
 
 @dataclass

@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from weakref import WeakValueDictionary
 
 import discord
+from discord.ext import commands
 
 from . import transcripts, views
 from .config import Department, fill
@@ -27,7 +28,7 @@ DM_FILE_LIMIT = 10 * 1024 * 1024
 CATEGORY_CHANNEL_LIMIT = 50
 
 
-class TicketError(Exception):
+class TicketError(commands.CommandError):
     """A problem to explain to the person who triggered the action."""
 
 
@@ -94,20 +95,19 @@ class TicketService:
         }
         if ticket:
             values |= {
-                "member": ticket.user_name, "customer": ticket.user_name, "ticket": ticket.reference,
+                "member": ticket.user_name, "customer": ticket.user_name,
                 "department": self.bot.config.department(ticket.department).name,
             }
         return fill(template, **values, **extra)
 
     def header(self, ticket: Ticket, history: int) -> discord.Embed:
         if ticket.shared:  # The member reads this one, so it holds no internal details
-            embed = self.embed(self._welcome(ticket), title=ticket.subject or ticket.reference)
-            embed.add_field(name="Reference", value=ticket.reference)
+            embed = self.embed(self._welcome(ticket), title=ticket.subject or "Enquiry received")
             embed.add_field(name="Department", value=self.bot.config.department(ticket.department).name)
             if self.bot.config.tickets.show_staff_names:
                 embed.add_field(name="Assigned to", value=ticket.assignee_name or "Awaiting assignment")
             return embed
-        embed = self.embed(title=f"{ticket.reference}  |  {ticket.user_name}")
+        embed = self.embed(title=ticket.user_name)
         embed.description = ticket.subject or None
         embed.add_field(name="Member", value=f"<@{ticket.user_id}>\n{ticket.user_id}")
         embed.add_field(name="Department", value=self.bot.config.department(ticket.department).name)
@@ -132,7 +132,7 @@ class TicketService:
         try:
             await channel.get_partial_message(ticket.header_id).edit(embed=self.header(ticket, history))
         except discord.HTTPException:
-            log.warning("Could not update the header of %s", ticket.reference)
+            log.warning("Could not update the header of %s", ticket.log_name)
 
     async def _send(
         self, target: discord.abc.Messageable, embed: discord.Embed,
@@ -192,11 +192,11 @@ class TicketService:
             ids.update(item.role_ids)
         return any(role.id in ids for role in member.roles)
 
-    async def staff_ticket(self, interaction: discord.Interaction) -> Ticket:
-        ticket = await self.db.open_ticket_for_channel(interaction.channel_id)
+    async def staff_ticket(self, channel_id: int, user: discord.abc.User) -> Ticket:
+        ticket = await self.db.open_ticket_for_channel(channel_id)
         if ticket is None:
             raise TicketError("This can only be used in an open ticket channel.")
-        if not self.is_staff(interaction.user, self.bot.config.department(ticket.department)):
+        if not self.is_staff(user, self.bot.config.department(ticket.department)):
             raise TicketError("You do not have access to this department's tickets.")
         return ticket
 
@@ -229,7 +229,7 @@ class TicketService:
                 )
             if existing := await self.db.open_ticket_for_user(user.id):
                 raise TicketError(
-                    f"There is already an open enquiry, {existing.reference}. "
+                    "There is already an open enquiry. "
                     + (f"See <#{existing.channel_id}>." if opened_by or existing.shared else "Send a direct message to add to it.")
                 )
             ticket = await self.db.create_ticket(
@@ -289,9 +289,9 @@ class TicketService:
     ) -> discord.TextChannel:
         name = re.sub(r"[^a-z0-9-]+", "-", ticket.user_name.lower()).strip("-") or "member"
         return await self.bot.guild.create_text_channel(
-            f"{ticket.id:05d}-{name}", category=self._category(department), 
+            name, category=self._category(department), 
             overwrites=self._overwrites(department, user if ticket.shared else None),
-            topic=f"{ticket.reference} | {department.name}"
+            topic=department.name
             + ("" if ticket.shared else f" | Member {ticket.user_id}"),
         )
 
@@ -306,7 +306,7 @@ class TicketService:
         config = self.bot.config
         if opened_by:
             description = self.text("The {department} team at {company} has opened a conversation with you. "
-                                    "Your reference is {ticket}. Reply here to respond.", ticket)
+                                    "Reply here to respond.", ticket)
         else:
             description = self._welcome(ticket)
         view = views.CustomerControls(self.bot) if config.tickets.customer_can_close else None
@@ -377,7 +377,7 @@ class TicketService:
                     "Not delivered. The member has blocked the bot, disabled direct messages or left the server."
                 ) from None
             except discord.HTTPException as error:
-                log.warning("Reply on %s failed: %s", ticket.reference, error)
+                log.warning("Reply on %s failed: %s", ticket.log_name, error)
                 raise TicketError("Not delivered. Discord returned an error, please try again.") from error
             await self.db.add_message(
                 ticket.id, "staff", author.id, author.display_name, content, [f.name for f in files], public_name
@@ -389,14 +389,14 @@ class TicketService:
                 try:
                     await self._send(channel, copy, files, self.bot.guild.filesize_limit)
                 except discord.HTTPException:
-                    log.exception("Reply delivered but not shown in %s", ticket.reference)
+                    log.exception("Reply delivered but not shown in %s", ticket.log_name)
 
     async def note(self, ticket: Ticket, author: discord.Member, content: str) -> None:
         embed = discord.Embed(description=content, color=0xB7791F, timestamp=discord.utils.utcnow())
         embed.set_author(name=author.display_name, icon_url=author.display_avatar.url)
         embed.set_footer(text="Internal note, not visible to the member")
         if ticket.shared:  # The member can read the channel, so notes go to the log
-            embed.title = f"{ticket.reference} note"
+            embed.title = f"Note on {ticket.user_name}'s ticket"
             await self.log(embed)
         else:
             await self.bot.get_channel(ticket.channel_id).send(embed=embed)
@@ -459,7 +459,7 @@ class TicketService:
 
         def transcript(internal: bool) -> discord.File:
             page = transcripts.render(ticket, messages, self.bot.brand, department, internal=internal)
-            return discord.File(io.BytesIO(page.encode()), f"{ticket.reference}.html")
+            return discord.File(io.BytesIO(page.encode()), f"transcript-{ticket.user_name}.html")
 
         closed = self.embed(self.text(self.bot.config.messages.closed, ticket), title="Enquiry closed")
         try:
@@ -472,9 +472,9 @@ class TicketService:
                     view=views.rating_view(ticket.id),
                 )
         except discord.HTTPException:
-            log.info("Member could not be told that %s closed", ticket.reference)
+            log.info("Member could not be told that %s closed", ticket.log_name)
 
-        entry = self.embed(title=f"{ticket.reference} closed")
+        entry = self.embed(title="Enquiry closed")
         entry.add_field(name="Member", value=f"{ticket.user_name}\n{ticket.user_id}")
         entry.add_field(name="Department", value=department)
         entry.add_field(name="Assigned to", value=ticket.assignee_name or "Unassigned")
@@ -487,11 +487,11 @@ class TicketService:
             return
         try:
             if archived:
-                await channel.delete(reason=f"{ticket.reference} closed")
+                await channel.delete(reason="Ticket closed")
             else:
                 await channel.send(embed=self.embed(
                     "This ticket is closed, but the transcript could not be saved to the log channel. "
                     "The channel has been kept so that nothing is lost."
                 ))
         except discord.HTTPException:
-            log.exception("Could not finish closing %s", ticket.reference)
+            log.exception("Could not finish closing %s", ticket.log_name)

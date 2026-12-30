@@ -45,7 +45,7 @@ def render(
     on_brand = "#1d2129" if red * 299 + green * 587 + blue * 114 > 150_000 else "#ffffff"
 
     details = [
-        ("Reference", ticket.reference), ("Member", ticket.user_name), ("Department", department),
+        ("Member", ticket.user_name), ("Department", department),
         ("Subject", ticket.subject or "Not specified"),
         ("Opened", _stamp(ticket.created_at)), ("Closed", _stamp(ticket.closed_at)),
     ]
@@ -78,7 +78,7 @@ def render(
     return (
         f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
         f'<meta name="viewport" content="width=device-width,initial-scale=1">'
-        f"<title>{ticket.reference} - {escape(brand.company_name)}</title>"
+        f"<title>Transcript - {escape(brand.company_name)}</title>"
         f"<style>:root{{--brand:#{brand.color:06x};--on-brand:{on_brand}}}{STYLE}</style></head><body>"
         f"<header><div>{logo}<h1>{escape(brand.company_name)}</h1><p>Conversation transcript</p></div></header>"
         f"<main><dl>{rows}</dl>{''.join(articles) or '<p>No messages were recorded.</p>'}</main>"

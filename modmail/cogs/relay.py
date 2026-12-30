@@ -79,6 +79,8 @@ class Relay(commands.Cog):
             return
         options, text = self.bot.config.tickets, message_text(message)
         names = [a.filename for a in message.attachments]
+        if self.bot.is_command(message):
+            return  # Handled as a command, and never sent to the member
         if ticket.shared:
             # Both sides already see the message here, so it only needs recording.
             department = self.bot.config.department(ticket.department)
@@ -136,7 +138,7 @@ class Relay(commands.Cog):
             try:
                 await self._check(ticket)
             except Exception:
-                log.exception("Scheduled check failed for %s", ticket.reference)
+                log.exception("Scheduled check failed for %s", ticket.log_name)
 
     @maintenance.before_loop
     async def before_maintenance(self) -> None:
@@ -167,7 +169,7 @@ class Relay(commands.Cog):
                         return
                 await target_channel.send(
                     " ".join(r.mention for r in roles) or None,
-                    embed=self.service.embed(f"{ticket.reference} in <#{channel.id}> has passed the {target} minute first response target."),
+                    embed=self.service.embed(f"The enquiry in <#{channel.id}> has passed the {target} minute first response target."),
                     allowed_mentions=discord.AllowedMentions(roles=True),
                 )
 

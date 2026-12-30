@@ -16,16 +16,21 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 
-async def respond_error(interaction: discord.Interaction, error: Exception) -> None:
+def error_embed(error: Exception) -> discord.Embed:
     from .service import TicketError
 
-    error = getattr(error, "original", error)
+    while hasattr(error, "original"):
+        error = error.original
     if isinstance(error, TicketError):
         text = str(error)
     else:
-        log.error("Interaction failed", exc_info=error)
+        log.error("Action failed", exc_info=error)
         text = "Something went wrong. The error has been recorded."
-    embed = discord.Embed(description=text, color=0x9B2C2C)
+    return discord.Embed(description=text, color=0x9B2C2C)
+
+
+async def respond_error(interaction: discord.Interaction, error: Exception) -> None:
+    embed = error_embed(error)
     try:
         if interaction.response.is_done():
             await interaction.followup.send(embed=embed, ephemeral=True)
@@ -63,7 +68,7 @@ class NoteModal(BaseModal):
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True, thinking=True)
-        ticket = await self.bot.service.staff_ticket(interaction)
+        ticket = await self.bot.service.staff_ticket(interaction.channel_id, interaction.user)
         await self.bot.service.note(ticket, interaction.user, self.content.value)
         await interaction.delete_original_response()
 
@@ -87,7 +92,7 @@ class CloseModal(BaseModal):
             ticket = await customer_ticket(self.bot, interaction)
             name = f"{interaction.user.name} (member)"
         else:
-            ticket = await service.staff_ticket(interaction)
+            ticket = await service.staff_ticket(interaction.channel_id, interaction.user)
             name = interaction.user.display_name
         await service.close(ticket, name, self.reason.value)
         try:
@@ -99,18 +104,18 @@ class CloseModal(BaseModal):
 class TicketControls(BaseView):
     @ui.button(label="Internal note", style=discord.ButtonStyle.secondary, custom_id="ticket:note")
     async def note(self, interaction: discord.Interaction, _) -> None:
-        await self.bot.service.staff_ticket(interaction)
+        await self.bot.service.staff_ticket(interaction.channel_id, interaction.user)
         await interaction.response.send_modal(NoteModal(self.bot))
 
     @ui.button(label="Claim", style=discord.ButtonStyle.secondary, custom_id="ticket:claim")
     async def claim(self, interaction: discord.Interaction, _) -> None:
-        ticket = await self.bot.service.staff_ticket(interaction)
+        ticket = await self.bot.service.staff_ticket(interaction.channel_id, interaction.user)
         await interaction.response.defer()
         await self.bot.service.claim(ticket, interaction.user)
 
     @ui.button(label="Close", style=discord.ButtonStyle.danger, custom_id="ticket:close")
     async def close(self, interaction: discord.Interaction, _) -> None:
-        await self.bot.service.staff_ticket(interaction)
+        await self.bot.service.staff_ticket(interaction.channel_id, interaction.user)
         await interaction.response.send_modal(CloseModal(self.bot))
 
 
@@ -119,7 +124,7 @@ class SharedControls(BaseView):
 
     @ui.button(label="Claim", style=discord.ButtonStyle.secondary, custom_id="shared:claim")
     async def claim(self, interaction: discord.Interaction, _) -> None:
-        ticket = await self.bot.service.staff_ticket(interaction)
+        ticket = await self.bot.service.staff_ticket(interaction.channel_id, interaction.user)
         await interaction.response.defer()
         await self.bot.service.claim(ticket, interaction.user)
 
@@ -128,7 +133,7 @@ class SharedControls(BaseView):
         ticket = await self.bot.db.open_ticket_for_channel(interaction.channel_id)
         customer = bool(ticket) and ticket.user_id == interaction.user.id
         if not (customer and self.bot.config.tickets.customer_can_close):
-            await self.bot.service.staff_ticket(interaction)
+            await self.bot.service.staff_ticket(interaction.channel_id, interaction.user)
             customer = False
         await interaction.response.send_modal(CloseModal(self.bot, customer=customer))
 
@@ -204,7 +209,7 @@ class EnquiryModal(BaseModal):
             interaction.user, self.department, self.subject.value, details=self.details.value
         )
         await interaction.followup.send(embed=self.bot.service.embed(
-            f"Your enquiry has been submitted. Your reference is {ticket.reference}. "
+            "Your enquiry has been submitted. "
             f"Please continue in <#{ticket.channel_id}>."
         ), ephemeral=True)
 
@@ -251,7 +256,7 @@ class RatingButton(ui.DynamicItem[ui.Button], template=r"rating:(?P<ticket>\d+):
             ticket = await bot.db.get_ticket(self.ticket_id)
             await bot.service.log(bot.service.embed(
                 f"{ticket.user_name} rated the service {self.score} out of 5.",
-                title=f"{ticket.reference} feedback",
+                title="Feedback",
             ))
 
 

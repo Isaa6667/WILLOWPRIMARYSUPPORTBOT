@@ -34,7 +34,7 @@ class ModmailBot(commands.Bot):
         intents.members = True
         intents.message_content = True
         super().__init__(
-            command_prefix=commands.when_mentioned, help_command=None, intents=intents,
+            command_prefix=config.tickets.command_prefix, case_insensitive=True, help_command=None, intents=intents,
             tree_cls=CommandTree, allowed_mentions=discord.AllowedMentions.none(),
         )
         self.config = config
@@ -188,7 +188,41 @@ class ModmailBot(commands.Bot):
         return bool(self.config.server.panel_channel_id)
 
     async def on_message(self, message: discord.Message) -> None:
-        """Text commands are not used; the relay cog handles messages."""
+        """Run typed commands. The relay cog handles every other message."""
+        if self.is_command(message):
+            await self.process_commands(message)
+
+    def is_command(self, message: discord.Message) -> bool:
+        """Whether staff typed a command, including one that is misspelled."""
+        prefix = self.config.tickets.command_prefix
+        return (
+            message.guild is not None and not message.author.bot
+            and message.content.startswith(prefix) and message.content[len(prefix):][:1].isalpha()
+            and self.service.is_staff(message.author)
+        )
+
+    async def on_command_error(self, ctx: commands.Context, error: commands.CommandError) -> None:
+        if ctx.interaction:
+            await views.respond_error(ctx.interaction, error)
+            return
+        prefix = self.config.tickets.command_prefix
+        if isinstance(error, commands.CommandNotFound):
+            # Elsewhere the message may be meant for another bot.
+            ticket = await self.db.open_ticket_for_channel(ctx.channel.id)
+            if ticket is None or ticket.shared:
+                return
+            names = ", ".join(sorted(prefix + c.name for c in self.commands))
+            text = f"There is no command with that name, so nothing was sent to the member.\nCommands: {names}"
+            embed = discord.Embed(description=text, color=0x9B2C2C)
+        elif isinstance(error, commands.UserInputError):
+            usage = f"{prefix}{ctx.command.qualified_name} {ctx.command.signature}".strip()
+            embed = discord.Embed(description=f"{error}\nUsage: `{usage}`", color=0x9B2C2C)
+        else:
+            embed = views.error_embed(error)
+        try:
+            await ctx.reply(embed=embed)
+        except discord.HTTPException:
+            log.warning("Could not answer a typed command")
 
     async def close(self) -> None:
         await super().close()

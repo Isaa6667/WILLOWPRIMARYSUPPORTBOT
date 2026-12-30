@@ -61,6 +61,8 @@ tickets:
   # Modmail only. Staff messages in a ticket channel are sent to the member,
   # unless they start with this. /note also keeps a message internal.
   internal_prefix: "//"
+  # Staff commands work with a slash or typed in chat after this, such as !close.
+  command_prefix: "!"
   show_staff_names: true
   customer_can_close: true
   send_transcript_to_customer: true
@@ -88,18 +90,18 @@ panel:
     - title: "Support Rules"
       text: "Please treat our support team with respect. You will always be treated respectfully, and we expect the same in return."
 
-# Placeholders: {company} {customer} {department} {ticket} {hours} {next_open}
+# Placeholders: {company} {customer} {department} {hours} {next_open}
 messages:
   greeting: "Thank you for contacting {company}. Please select the department that best matches your enquiry and we will connect you with the right team."
-  acknowledged: "Your enquiry has been received by our {department} team. Your reference is {ticket}. Replies will arrive in this conversation, and you can add further details at any time by sending another message."
+  acknowledged: "Your enquiry has been received by our {department} team. Replies will arrive in this conversation, and you can add further details at any time by sending another message."
   out_of_hours: "Our office is currently closed. We will respond after we reopen {next_open}. Business hours: {hours}."
-  closed: "Your enquiry {ticket} has been closed. If you need anything further, please contact us again at any time."
-  inactivity_warning: "We have not heard back from you regarding {ticket}. If you still need assistance, please reply here. Otherwise this enquiry will be closed automatically."
+  closed: "Your enquiry has been closed. If you need anything further, please contact us again at any time."
+  inactivity_warning: "We have not heard back from you. If you still need assistance, please reply here. Otherwise this enquiry will be closed automatically."
   rating: "How would you rate the service you received? 1 is poor and 5 is excellent."
   blocked: "You are currently unable to contact {company} through this service."
 
 # Saved replies for /saved send. More can be added live with /saved add.
-# Placeholders: {company} {customer} {department} {ticket} {staff}
+# Placeholders: {company} {customer} {department} {staff}
 saved_replies:
   greeting: "Hello {customer}, my name is {staff} from {company}. I will be assisting you today."
   more-information: "Thank you for your message. Could you please provide some further details so that we can look into this for you?"

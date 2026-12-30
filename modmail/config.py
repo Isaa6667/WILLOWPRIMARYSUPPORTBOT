@@ -85,6 +85,7 @@ class Department:
 @dataclass(frozen=True)
 class TicketOptions:
     internal_prefix: str = "//"
+    command_prefix: str = "!"
     show_staff_names: bool = True
     customer_can_close: bool = True
     send_transcript_to_customer: bool = True
@@ -299,6 +300,11 @@ def parse_config(data: Any) -> Config:
     options = _build(TicketOptions, data.get("tickets") or {}, "tickets")
     if not options.internal_prefix.strip():
         raise ConfigError("'tickets.internal_prefix' cannot be blank.")
+    prefix = options.command_prefix
+    if not re.fullmatch(r"[^\w\s@#<]{1,3}", prefix) or prefix == "/":
+        raise ConfigError("'tickets.command_prefix' must be 1 to 3 symbols, such as !")
+    if prefix.startswith(options.internal_prefix) or options.internal_prefix.startswith(prefix):
+        raise ConfigError("'tickets.command_prefix' and 'tickets.internal_prefix' must be different.")
     replies = data.get("saved_replies") or {}
     if not isinstance(replies, dict) or not all(isinstance(v, str) for v in replies.values()):
         raise ConfigError("'saved_replies' must be a list of name: text pairs.")

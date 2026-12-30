@@ -72,6 +72,8 @@ Put a client's banner images in `assets/` and name them under `panel`. The text 
 
 ## Commands
 
+Every command works with a slash or typed in chat, such as `/close` or `!close`. Change the symbol with `command_prefix`. Slash answers are private, while typed commands and their answers can be seen by everyone in the channel.
+
 | Command | Purpose |
 | --- | --- |
 | `/note`, `/saved send` | Add an internal note or send a saved reply |

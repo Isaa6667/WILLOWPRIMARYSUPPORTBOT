@@ -33,6 +33,7 @@ async def running_bot(kind="modmail"):
     object.__setattr__(config, "mode", kind)
     bot = ModmailBot(config, Database(":memory:"), GUILD)
     await bot.db.connect()
+    bot.loop = asyncio.get_running_loop()
     bot.settings = {"support_role_id": SUPPORT, "category_id": 5, "log_channel_id": LOG}
     bot.is_configured = True
     role = MagicMock(id=SUPPORT, mention="<@&20>")
@@ -92,7 +93,7 @@ def test_full_ticket():
 
             await x.service.close(ticket, "Alex", "Done")
             x.channel.delete.assert_awaited_once()
-            assert x.logs.send.call_args.kwargs["file"].filename == "REF-00001.html"
+            assert x.logs.send.call_args.kwargs["file"].filename == "transcript-sam.html"
             assert len(x.user.send.call_args.kwargs["view"].children) == 5
             assert not await x.service.relay_customer(dm(x.user, "New"))
     asyncio.run(run())
@@ -372,4 +373,110 @@ def test_visible_text_never_says_customer():
             calls = [*x.channel.send.call_args_list, *x.logs.send.call_args_list, *x.user.send.call_args_list]
             shown = str([c.kwargs["embed"].to_dict() for c in calls]) + page
             assert "customer" not in shown.lower()
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("!note Private remark", "note"), ("!priority high", "priority"), ("!close All done", "closed"),
+    ("!CLOSE", "closed"), ("!clsoe", "no command"), ("!priority huge", "Usage"), ("!note", "Usage"),
+    ("!saved send greeting", "reply"), ("!saved", "Saved replies"),
+])
+def test_typed_commands(text, expected):
+    async def run():
+        async with running_bot() as x:
+            with patch("discord.ext.tasks.Loop.start"):
+                for cog in COGS:
+                    await x.bot.load_extension(cog)
+            ticket = await x.service.open_ticket(x.user, x.bot.config.department("sales"))
+            x.user.send.reset_mock()
+            message = dm(x.staff, text)
+            message.guild, message.channel = x.guild, x.channel
+            with patch("discord.ext.commands.Context.send", AsyncMock()) as send, \
+                    patch("discord.ext.commands.Context.reply", AsyncMock()) as reply:
+                await x.bot.on_message(message)
+                await x.bot.get_cog("Relay").on_message(message)
+                await asyncio.sleep(0.05)  # Errors are reported in a separate task
+            ticket = await x.db.get_ticket(ticket.id)
+            kinds = [m.kind for m in await x.db.messages(ticket.id)]
+            if expected == "closed":
+                assert ticket.status == "closed" and ticket.close_reason in ("All done", "")
+                return
+            if expected == "reply":
+                assert x.user.send.await_count == 1 and "Alex" in text_of(x.user.send.call_args)
+                return
+            assert not x.user.send.called
+            if expected == "note":
+                assert kinds == ["system", "note"]
+            elif expected == "priority":
+                assert ticket.priority == "high"
+            else:
+                shown = (reply.call_args or send.call_args).kwargs["embed"]
+                assert expected in f"{shown.title} {shown.description}"
+    asyncio.run(run())
+
+
+def test_typed_commands_protect_private_details():
+    async def run():
+        async with running_bot(kind="tickets") as x:
+            with patch("discord.ext.tasks.Loop.start"):
+                for cog in COGS:
+                    await x.bot.load_extension(cog)
+            ticket = await x.service.open_ticket(x.user, x.bot.config.department("sales"))
+            message = dm(x.staff, "!priority urgent")
+            message.guild, message.channel = x.guild, x.channel
+            with patch("discord.ext.commands.Context.reply", AsyncMock()) as reply:
+                await x.bot.on_message(message)
+                await asyncio.sleep(0.05)
+            assert "Use /priority" in text_of(reply.call_args)
+            assert (await x.db.get_ticket(ticket.id)).priority == "normal"
+
+            message.content, x.staff.roles = "!close", []
+            assert not x.bot.is_command(message)
+    asyncio.run(run())
+
+
+def test_no_reference_numbers_are_shown():
+    for path in (ROOT / "modmail").rglob("*.py"):
+        assert "REF-" not in path.read_text(encoding="utf-8")
+    for path in [ROOT / "config.yaml", *(ROOT / "presets").glob("*.yaml")]:
+        assert "{ticket}" not in path.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("name, options, expected", [
+    ("note", {"message": "Private remark"}, "note"), ("priority", {"level": "high"}, "priority"),
+    ("close", {}, "modal"), ("close", {"reason": "Done"}, "closed"), ("transfer", {"department": "nope"}, "Unknown department"),
+])
+def test_slash_commands(name, options, expected):
+    async def run():
+        async with running_bot() as x:
+            with patch("discord.ext.tasks.Loop.start"):
+                for cog in COGS:
+                    await x.bot.load_extension(cog)
+            ticket = await x.service.open_ticket(x.user, x.bot.config.department("sales"))
+            command = x.bot.tree.get_command(name)
+            interaction = MagicMock(spec=discord.Interaction, client=x.bot, user=x.staff, guild=x.guild,
+                                    channel=x.channel, channel_id=TICKET, command=command, extras={}, _baton=None,
+                                    data={"id": 1, "name": name, "type": 1}, type=discord.InteractionType.application_command,
+                                    id=1, message=None, _cs_command=command, command_failed=False)
+            interaction.is_expired.return_value = False
+            interaction.response = MagicMock(defer=AsyncMock(), send_message=AsyncMock(), send_modal=AsyncMock())
+            interaction.response.is_done.return_value = False
+            interaction.delete_original_response = AsyncMock()
+            interaction.followup = MagicMock(send=AsyncMock())
+            namespace = discord.app_commands.Namespace(interaction, {}, [])
+            namespace.__dict__.update(options)
+            interaction.namespace = namespace
+            await command._invoke_with_namespace(interaction, namespace)
+            await asyncio.sleep(0.05)
+            ticket = await x.db.get_ticket(ticket.id)
+            if expected == "modal":
+                interaction.response.send_modal.assert_awaited_once()
+            elif expected == "closed":
+                assert ticket.status == "closed"
+            elif expected == "note":
+                assert [m.kind for m in await x.db.messages(ticket.id)] == ["system", "note"]
+            elif expected == "priority":
+                assert ticket.priority == "high"
+            else:
+                assert expected in text_of(interaction.response.send_message.call_args)
     asyncio.run(run())
