@@ -93,7 +93,7 @@ def test_full_ticket():
 
             await x.service.close(ticket, "Alex", "Done")
             x.channel.delete.assert_awaited_once()
-            assert x.logs.send.call_args.kwargs["file"].filename == "transcript-sam.html"
+            assert x.logs.send.call_args.kwargs["file"].filename == "transcript-sam.txt"
             assert len(x.user.send.call_args.kwargs["view"].children) == 5
             assert not await x.service.relay_customer(dm(x.user, "New"))
     asyncio.run(run())

@@ -12,7 +12,7 @@ This guide is for you, the operator. Clients never need these files: they only s
 - Replies by typing in the ticket channel, internal notes, saved replies and attachments
 - Assignment, priorities and first response alerts that respect business hours
 - Out-of-hours replies, inactivity reminders and automatic closing
-- Branded HTML transcripts: a full record for staff, a clean copy for the customer
+- Transcripts that can be read inside Discord: a full record for staff, a clean copy for the customer
 - Customer ratings, recorded in the log channel
 
 ## Installation

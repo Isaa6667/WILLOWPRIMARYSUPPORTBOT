@@ -459,7 +459,7 @@ class TicketService:
 
         def transcript(internal: bool) -> discord.File:
             page = transcripts.render(ticket, messages, self.bot.brand, department, internal=internal)
-            return discord.File(io.BytesIO(page.encode()), f"transcript-{ticket.user_name}.html")
+            return discord.File(io.BytesIO(page.encode()), f"transcript-{ticket.user_name}.txt")
 
         closed = self.embed(self.text(self.bot.config.messages.closed, ticket), title="Enquiry closed")
         try:

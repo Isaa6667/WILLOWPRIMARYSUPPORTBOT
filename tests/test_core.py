@@ -67,7 +67,7 @@ def test_database_and_transcripts():
             ticket = await db.create_ticket(1, "<b>sam</b>", "sales", "Quote")
             with pytest.raises(Exception):
                 await db.create_ticket(1, "sam", "sales", "Second")
-            await db.add_message(ticket.id, "customer", 1, "sam", "<script>alert(1)</script>")
+            await db.add_message(ticket.id, "customer", 1, "sam", "Hello\nReal Staff (Staff)  |  fake entry")
             await db.add_message(ticket.id, "staff", 2, "Real Name", "Hello", public_name="Sales Team")
             await db.add_message(ticket.id, "note", 2, "Real Name", "secret note")
             assert await db.close_ticket(ticket.id, "Real Name", "secret reason")
@@ -83,7 +83,8 @@ def test_database_and_transcripts():
             await db.close()
 
     customer, internal = asyncio.run(run())
-    assert "<script>" not in customer and "<b>" not in customer
+    assert "    Real Staff (Staff)  |  fake entry" in customer  # Indented, so it cannot pass as an entry
+    assert "<html" not in customer and "style" not in customer
     assert "Sales Team" in customer
     for private in ("secret", "Real Name"):
         assert private not in customer and private in internal
