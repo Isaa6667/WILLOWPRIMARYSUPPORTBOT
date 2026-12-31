@@ -80,16 +80,19 @@ class Department:
     description: str = ""
     role_ids: tuple[int, ...] = ()
     category_id: int = 0
+    ping_role_ids: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
 class TicketOptions:
+    type_to_reply: bool = False
     internal_prefix: str = "//"
     command_prefix: str = "!"
     show_staff_names: bool = True
     customer_can_close: bool = True
     send_transcript_to_customer: bool = True
     ask_for_rating: bool = True
+    reopen_wait_minutes: int = 10
     first_response_target_minutes: int = 60
     inactivity_warning_hours: int = 48
     inactivity_close_hours: int = 24
@@ -168,10 +171,16 @@ class Config:
     panel: Panel = field(default_factory=Panel)
     hours: BusinessHours = field(default_factory=BusinessHours)
     tickets: TicketOptions = field(default_factory=TicketOptions)
-    saved_replies: dict[str, str] = field(default_factory=dict)
+    tags: dict[str, str] = field(default_factory=dict)
 
     def check_ready(self) -> None:
         """Check the server-specific settings that a new copy leaves blank."""
+        for department in self.departments:
+            if set(department.ping_role_ids) - {*department.role_ids, self.server.support_role_id}:
+                raise ConfigError(
+                    f"{department.name}: every role in ping_role_ids must also be in role_ids, "
+                    "or it would be notified about tickets it cannot see."
+                )
         if not self.server.support_role_id:
             if missing := [d.name for d in self.departments if not d.role_ids]:
                 raise ConfigError(
@@ -245,10 +254,11 @@ def _parse_departments(data: Any) -> tuple[Department, ...]:
     result = []
     for number, item in enumerate(data, 1):
         if isinstance(item, dict):
-            roles = item.get("role_ids") or []
-            if not isinstance(roles, list) or not all(str(r).isdigit() for r in roles):
-                raise ConfigError(f"Department {number}: role_ids must be a list of role IDs.")
-            item = {**item, "role_ids": tuple(int(r) for r in roles)}
+            for key in ("role_ids", "ping_role_ids"):
+                roles = item.get(key) or []
+                if not isinstance(roles, list) or not all(str(r).isdigit() for r in roles):
+                    raise ConfigError(f"Department {number}: {key} must be a list of role IDs.")
+                item = {**item, key: tuple(int(r) for r in roles)}
         department = _build(Department, item, f"department {number}")
         if len(department.key) > 50 or len(department.name) > 80 or len(department.description) > 100:
             raise ConfigError(f"Department {number}: limits are key 50, name 80, description 100 characters.")
@@ -283,7 +293,7 @@ def _parse_panel(data: Any) -> Panel:
 def parse_config(data: Any) -> Config:
     if not isinstance(data, dict):
         raise ConfigError("The configuration file is empty or not valid.")
-    allowed = {"mode", "server", "panel", "brand", "departments", "business_hours", "tickets", "messages", "saved_replies"}
+    allowed = {"mode", "server", "panel", "brand", "departments", "business_hours", "tickets", "messages", "tags"}
     if unknown := set(data) - allowed:
         raise ConfigError(f"Unknown section: {', '.join(map(str, unknown))}")
     mode = data.get("mode", "modmail")
@@ -305,9 +315,9 @@ def parse_config(data: Any) -> Config:
         raise ConfigError("'tickets.command_prefix' must be 1 to 3 symbols, such as !")
     if prefix.startswith(options.internal_prefix) or options.internal_prefix.startswith(prefix):
         raise ConfigError("'tickets.command_prefix' and 'tickets.internal_prefix' must be different.")
-    replies = data.get("saved_replies") or {}
+    replies = data.get("tags") or {}
     if not isinstance(replies, dict) or not all(isinstance(v, str) for v in replies.values()):
-        raise ConfigError("'saved_replies' must be a list of name: text pairs.")
+        raise ConfigError("'tags' must be a list of name: text pairs.")
     return Config(
         mode=mode,
         server=_build(Server, data.get("server") or {}, "server"),
@@ -317,7 +327,7 @@ def parse_config(data: Any) -> Config:
         messages=_build(Messages, data.get("messages"), "messages"),
         hours=_parse_hours(data.get("business_hours") or {}),
         tickets=options,
-        saved_replies={str(k).lower(): v for k, v in replies.items()},
+        tags={str(k).lower(): v for k, v in replies.items()},
     )
 
 

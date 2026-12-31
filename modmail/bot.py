@@ -22,6 +22,15 @@ PERMISSIONS = discord.Permissions(
     read_message_history=True, manage_channels=True, manage_roles=True, mention_everyone=True,
 )
 
+# Shown when a typed command is incomplete
+EXAMPLES = {
+    "reply": "reply Hello, how can we help?", "note": "note Spoke to them earlier",
+    "assign": "assign @name", "transfer": "transfer {department}", "priority": "priority high",
+    "contact": "contact @name {department} Meeting request", "history": "history @name",
+    "status": "status operational none", "block": "block @name Reason", "unblock": "unblock @name",
+    "tag send": "tag send greeting", "tag add": "tag add thanks Thank you for your message.",
+}
+
 
 class CommandTree(app_commands.CommandTree):
     async def on_error(self, interaction, error) -> None:
@@ -99,6 +108,8 @@ class ModmailBot(commands.Bot):
             except discord.HTTPException:
                 self.is_configured = False
                 log.exception("Setup is incomplete because Discord refused a request")
+            else:
+                await self.service.resume()
 
     async def _install(self) -> None:
         guild, server = self.guild, self.config.server
@@ -127,16 +138,28 @@ class ModmailBot(commands.Bot):
         if role:
             private[role] = discord.PermissionOverwrite(view_channel=True, read_message_history=True)
         category = self._existing("category_id", server.category_id, discord.CategoryChannel)
-        if category is None:
-            category = await guild.create_category("Support Tickets", overwrites=private)
-        await self.save_setting("category_id", category.id)
+        needed = not server.log_channel_id or any(not d.category_id for d in self.config.departments)
+        if category is None and needed:
+            # Reuse one from an earlier installation whose records were lost.
+            category = discord.utils.get(guild.categories, name="Support Tickets") \
+                or await guild.create_category("Support Tickets", overwrites=private)
+        if category:
+            await self.save_setting("category_id", category.id)
 
         log_channel = self._existing("log_channel_id", server.log_channel_id, discord.TextChannel)
+        if log_channel is None:
+            log_channel = discord.utils.get(category.text_channels, name="support-log")
         if log_channel is None:
             log_channel = await guild.create_text_channel("support-log", category=category, overwrites=private)
         elif log_channel.permissions_for(guild.default_role).view_channel:
             raise ConfigError("The log channel is public. Transcripts are private, so choose a private channel.")
         await self.save_setting("log_channel_id", log_channel.id)
+        if missing := self._missing(log_channel, "view_channel", "send_messages", "embed_links", "attach_files"):
+            log.warning("Transcripts cannot be saved. In #%s, allow the bot: %s", log_channel.name, missing)
+        for department in self.config.departments:
+            own = guild.get_channel(department.category_id) if department.category_id else None
+            if own and (missing := self._missing(own, "view_channel", "manage_channels")):
+                log.warning("Tickets may not open for %s. In that category, allow the bot: %s", department.name, missing)
 
         self.settings["support_role_id"] = role.id if role else 0
         await self._update_panel()
@@ -144,6 +167,11 @@ class ModmailBot(commands.Bot):
         await self.tree.sync(guild=guild)
         self.is_configured = True
         log.info("Ready in %s, running in %s mode", guild.name, self.config.mode)
+
+    def _missing(self, channel: discord.abc.GuildChannel, *names: str) -> str:
+        """The permissions the bot lacks in a channel, as Discord names them."""
+        granted = channel.permissions_for(self.guild.me)
+        return ", ".join(n.replace("_", " ").title() for n in names if not getattr(granted, n))
 
     def _existing(self, key: str, configured: int, kind: type):
         """The configured channel, or the one created on an earlier start."""
@@ -169,8 +197,17 @@ class ModmailBot(commands.Bot):
         channel = self.guild.get_channel(wanted)
         if not isinstance(channel, discord.TextChannel):
             raise ConfigError("server.panel_channel_id is not a text channel in this server.")
+        if missing := self._missing(channel, "view_channel", "send_messages", "embed_links", "attach_files"):
+            raise ConfigError(f"The support message cannot be posted. In #{channel.name}, allow the bot: {missing}.")
         embeds, files = panel.build(self)
         view = views.PanelView(self) if self.config.mode == "tickets" else None
+        if not old:
+            # Reuse a message from an earlier installation whose records were lost.
+            async for message in channel.history(limit=50):
+                if message.author.id == self.user.id and message.embeds and message.embeds[0].title == embeds[0].title:
+                    old = {"channel": channel.id, "message": message.id}
+                    await self.save_setting("panel", old)
+                    break
         if old:
             try:
                 await channel.get_partial_message(old["message"]).edit(embeds=embeds, attachments=files, view=view)
@@ -215,8 +252,17 @@ class ModmailBot(commands.Bot):
             text = f"There is no command with that name, so nothing was sent to the member.\nCommands: {names}"
             embed = discord.Embed(description=text, color=0x9B2C2C)
         elif isinstance(error, commands.UserInputError):
-            usage = f"{prefix}{ctx.command.qualified_name} {ctx.command.signature}".strip()
-            embed = discord.Embed(description=f"{error}\nUsage: `{usage}`", color=0x9B2C2C)
+            name = ctx.command.qualified_name
+            example = EXAMPLES.get(name, name).replace("{department}", self.config.departments[0].key)
+            if isinstance(error, commands.MissingRequiredArgument):
+                text = f"That command needs a {error.param.name.replace('_', ' ')}."
+            elif isinstance(error, (commands.MemberNotFound, commands.UserNotFound)):
+                text = "That person could not be found. Mention them, or use their Discord ID."
+            elif isinstance(error, commands.RangeError):
+                text = f"That text is too long. The limit is {error.maximum} characters."
+            else:
+                text = "That command was not typed correctly."
+            embed = discord.Embed(description=f"{text}\nExample: `{prefix}{example}`", color=0x9B2C2C)
         else:
             embed = views.error_embed(error)
         try:

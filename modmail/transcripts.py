@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import datetime, timezone
 from textwrap import indent
 
@@ -10,6 +11,7 @@ from .database import StoredMessage, Ticket
 
 LABELS = {"customer": "Member", "staff": "Staff", "note": "Internal note", "system": "System"}
 LINE = "-" * 48
+DELETED = "[Original message deleted]"
 
 
 def _stamp(value: int | None) -> str:
@@ -18,40 +20,56 @@ def _stamp(value: int | None) -> str:
     return datetime.fromtimestamp(value, timezone.utc).strftime("%d %b %Y, %H:%M UTC")
 
 
-def render(
-    ticket: Ticket, messages: list[StoredMessage], brand: Brand, department: str, *, internal: bool
+def _document(
+    title: str, ticket: Ticket, brand: Brand, department: str, entries: Iterable[tuple[str, StoredMessage, str]]
 ) -> str:
-    """The member copy (internal=False) leaves out notes and real staff names."""
     details = [("Member", ticket.user_name), ("Department", department)]
     if ticket.subject:
         details.append(("Subject", ticket.subject))
     details += [("Opened", _stamp(ticket.created_at)), ("Closed", _stamp(ticket.closed_at))]
-    if internal:
-        details += [
-            ("Member ID", str(ticket.user_id)), ("Priority", ticket.priority.title()),
-            ("Assigned to", ticket.assignee_name or "Unassigned"),
-            ("Closed by", ticket.closed_by or "Not recorded"),
-            ("Reason", " ".join((ticket.close_reason or "Not specified").split())),
-        ]
-    lines = [brand.company_name, "Conversation transcript", LINE]
+    lines = [brand.company_name, title, LINE]
     lines += [f"{name + ':':<13}{value}" for name, value in details]
     lines += [LINE, ""]
-
-    shown = [m for m in messages if internal or m.kind in ("customer", "staff")]
-    for message in shown:
-        name = message.author_name if internal else message.public_name
-        who = "System" if message.kind == "system" else f"{name} ({LABELS[message.kind]})"
+    for who, message, body in entries:
         lines.append(f"{who}  |  {_stamp(message.created_at)}")
         # Indented, so that nobody can type something that passes for another entry.
-        if message.content:
-            lines.append(indent("\n".join(message.content.splitlines()), "    ", lambda _: True))
-        if message.attachments:
-            lines.append(f"    Attachments: {', '.join(message.attachments)}")
+        if body:
+            lines.append(indent("\n".join(body.splitlines()), "    ", lambda _: True))
         lines.append("")
-    if not shown:
-        lines += ["No messages were recorded.", ""]
-
-    lines += [LINE, "Staff copy. Contains internal notes." if internal else "Member copy."]
+    lines.append(LINE)
     if brand.vendor_credit:
         lines.append(brand.vendor_credit)
     return "\n".join(lines) + "\n"
+
+
+def _body(message: StoredMessage) -> str:
+    parts = [message.content]
+    if message.attachments:
+        parts.append(f"Attachments: {', '.join(message.attachments)}")
+    return "\n".join(p for p in parts if p)
+
+
+def render(ticket: Ticket, messages: list[StoredMessage], brand: Brand, department: str) -> str:
+    """The transcript. Staff and the member receive the same one, so it holds nothing internal."""
+    entries = [
+        (f"{m.public_name} ({LABELS[m.kind]})", m, DELETED if m.deleted else _body(m))
+        for m in messages if m.kind in ("customer", "staff")
+    ]
+    return _document("Conversation transcript", ticket, brand, department, entries)
+
+
+def render_notes(ticket: Ticket, messages: list[StoredMessage], brand: Brand, department: str) -> str | None:
+    """What the transcript leaves out, for staff only. None if there is nothing worth keeping."""
+    hidden = [
+        m for m in messages
+        if m.kind in ("note", "system") or m.deleted or m.author_name != m.public_name
+    ]
+    if all(m.kind == "system" for m in hidden):
+        return None
+    entries = []
+    for m in hidden:
+        who = "System" if m.kind == "system" else f"{m.author_name} ({LABELS[m.kind]})"
+        if m.kind == "staff" and m.author_name != m.public_name:
+            who += f", sent as {m.public_name}"
+        entries.append((who, m, f"{DELETED}\n{_body(m)}" if m.deleted else _body(m)))
+    return _document("Staff notes. Not sent to the member.", ticket, brand, department, entries)

@@ -9,10 +9,12 @@ This guide is for you, the operator. Clients never need these files: they only s
 - Two modes: private modmail, or ticket channels opened from a button
 - A public support message with live status, information and rules, in both modes
 - Departments with their own staff roles and channel categories, and transfers between them
-- Replies by typing in the ticket channel, internal notes, saved replies and attachments
+- Replies by command or by typing in the ticket channel, internal notes, tags (ready-made replies) and attachments
+- One open ticket per person, with a wait between tickets and a choice of which roles are notified
 - Assignment, priorities and first response alerts that respect business hours
 - Out-of-hours replies, inactivity reminders and automatic closing
-- Transcripts that can be read inside Discord: a full record for staff, a clean copy for the customer
+- Transcripts that can be read inside Discord. Staff and the customer get the same one, and internal notes are kept in a separate staff file
+- Messages that a customer deletes are marked for staff
 - Customer ratings, recorded in the log channel
 
 ## Installation
@@ -42,7 +44,7 @@ Set `mode` in the configuration file and restart.
 | --- | --- | --- |
 | Customer starts by | Messaging the bot | Pressing the button in the panel channel |
 | Conversation happens in | Direct messages, relayed by the bot | A private channel shared with staff |
-| Staff messages in the channel | Sent to the customer, unless they start with `//` | Seen by the customer |
+| Staff messages in the channel | Internal, unless `type_to_reply` is `true` | Seen by the customer |
 | Internal notes | Shown in the ticket channel | Sent to the log channel |
 
 Tickets already open when you switch finish in the mode they started in.
@@ -58,7 +60,7 @@ Edit `config.yaml`, or start from a preset by setting `CONFIG_FILE` in `.env`:
 | `presets/software.yaml` | Software companies |
 | `presets/professional-services.yaml` | Agencies, consultants and offices |
 
-Mistakes in the file are explained at startup. The client's staff can manage saved replies themselves from Discord. For each new client, use a separate copy of the project with its own application, token and database.
+Mistakes in the file are explained at startup. The client's staff can manage tags themselves from Discord. For each new client, use a separate copy of the project with its own application, token and database.
 
 Put a client's banner images in `assets/` and name them under `panel`. The text sections are listed there too.
 
@@ -66,9 +68,9 @@ Put a client's banner images in `assets/` and name them under `panel`. The text 
 
 1. Before the meeting, put the prospect's name, colour and logo in the configuration file and restart.
 2. From a second Discord account, message the bot (modmail) or use the contact button (tickets).
-3. Show the ticket channel. Claim it, add an internal note, and send a saved reply.
+3. Show the ticket channel. Claim it, add an internal note, and send a tag.
 4. Transfer it to another department, then close it.
-5. Show the customer's transcript and rating request, and the staff transcript in the log channel.
+5. Show the customer's transcript and rating request, and the transcript and staff notes in the log channel.
 
 ## Commands
 
@@ -76,14 +78,20 @@ Every command works with a slash or typed in chat, such as `/close` or `!close`.
 
 | Command | Purpose |
 | --- | --- |
-| `/note`, `/saved send` | Add an internal note or send a saved reply |
+| `/reply`, `/note`, `/tag send` | Answer the customer, add an internal note or send a tag |
 | `/assign`, `/transfer`, `/priority`, `/close` | Manage the current ticket |
 | `/contact`, `/history` | Start a conversation or look up a customer |
-| `/saved list`, `/saved add`, `/saved remove` | Manage saved replies |
+| `/tag list`, `/tag add` | See the tags, or create and change one |
 | `/status` | Update the public support status |
 | `/block`, `/unblock` | Control who can open tickets |
 
-To answer in modmail mode, type in the ticket channel. Messages that start with `//` stay internal and are kept in the staff transcript. Change this prefix with `internal_prefix`.
+In modmail mode, use the reply command to answer. Other messages in the ticket channel stay internal and are kept in the staff notes file. Set `type_to_reply: true` to send every staff message to the customer instead, except those that start with `internal_prefix`.
+
+## Updating
+
+Replace the project files and restart. Open tickets carry on: their buttons are refreshed, and direct messages sent while the bot was offline are passed on. Staff commands typed while it was offline must be sent again. Never run two copies with the same token, or every message is handled twice.
+
+Keep the `data` folder between updates. On hosts that replace all files, point `DATABASE_FILE` at permanent storage. If the database is lost, open tickets are rebuilt from their channels, but history, tags added in Discord, ratings and blocked people are not.
 
 ## Data
 

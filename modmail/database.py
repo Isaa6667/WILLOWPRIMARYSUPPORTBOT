@@ -48,6 +48,13 @@ CREATE TABLE IF NOT EXISTS messages (
     created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS message_ticket ON messages(ticket_id);
+CREATE TABLE IF NOT EXISTS message_links (
+    source_id INTEGER PRIMARY KEY,
+    message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    copy_id INTEGER,
+    deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS link_message ON message_links(message_id);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS blocked (
     user_id INTEGER PRIMARY KEY, reason TEXT NOT NULL, blocked_by TEXT NOT NULL, created_at INTEGER NOT NULL
@@ -100,6 +107,7 @@ class StoredMessage:
     content: str
     attachments: list[str]
     created_at: int
+    deleted: bool = False
 
 
 class Database:
@@ -193,14 +201,21 @@ class Database:
     async def add_message(
         self, ticket_id: int, kind: str, author_id: int, author_name: str, content: str,
         attachments: list[str] | None = None, public_name: str | None = None,
+        source_id: int | None = None, copy_id: int | None = None, created_at: int | None = None,
     ) -> None:
-        now = int(time.time())
-        await self._write(
+        """source_id is the original Discord message, and copy_id the one shown to staff."""
+        now = created_at or int(time.time())
+        cursor = await self._write(
             "INSERT INTO messages (ticket_id, kind, author_id, author_name, public_name, content,"
             " attachments, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (ticket_id, kind, author_id, author_name, public_name or author_name, content,
              json.dumps(attachments or []), now),
         )
+        if source_id:
+            await self._write(
+                "INSERT OR IGNORE INTO message_links (source_id, message_id, copy_id) VALUES (?, ?, ?)",
+                (source_id, cursor.lastrowid, copy_id),
+            )
         if kind == "customer":
             await self.update_ticket(ticket_id, last_customer_at=now, warned_at=None)
         elif kind == "staff":
@@ -210,14 +225,39 @@ class Database:
                 (now, now, ticket_id),
             )
 
+    async def is_recorded(self, source_id: int) -> bool:
+        return bool(await self._all("SELECT 1 FROM message_links WHERE source_id = ?", (source_id,)))
+
+    async def last_source_id(self, ticket_id: int) -> int | None:
+        """The newest member message passed to staff, if this ticket has any on record."""
+        return (await self._all(
+            "SELECT MAX(l.source_id) AS id FROM message_links l JOIN messages m ON m.id = l.message_id"
+            " WHERE m.ticket_id = ? AND m.kind = 'customer'", (ticket_id,)
+        ))[0]["id"]
+
+    async def is_known_channel(self, channel_id: int) -> bool:
+        return bool(await self._all("SELECT 1 FROM tickets WHERE channel_id = ?", (channel_id,)))
+
+    async def mark_deleted(self, source_id: int) -> tuple[Ticket, int | None] | None:
+        """Flag a message in an open ticket. Returns the ticket and the staff copy's ID."""
+        rows = await self._all(
+            "SELECT m.ticket_id, l.copy_id FROM message_links l JOIN messages m ON m.id = l.message_id"
+            " JOIN tickets t ON t.id = m.ticket_id WHERE l.source_id = ? AND t.status = 'open'", (source_id,)
+        )
+        if not rows:
+            return None
+        await self._write("UPDATE message_links SET deleted = 1 WHERE source_id = ?", (source_id,))
+        return await self.get_ticket(rows[0]["ticket_id"]), rows[0]["copy_id"]
+
     async def messages(self, ticket_id: int) -> list[StoredMessage]:
         rows = await self._all(
-            "SELECT kind, author_name, public_name, content, attachments, created_at"
-            " FROM messages WHERE ticket_id = ? ORDER BY id", (ticket_id,)
+            "SELECT m.kind, m.author_name, m.public_name, m.content, m.attachments, m.created_at,"
+            " COALESCE(l.deleted, 0) AS deleted FROM messages m LEFT JOIN message_links l ON l.message_id = m.id"
+            " WHERE m.ticket_id = ? ORDER BY m.id", (ticket_id,)
         )
         return [StoredMessage(**{**dict(r), "attachments": json.loads(r["attachments"])}) for r in rows]
 
-    # Settings, blocked customers and saved replies
+    # Settings, blocked customers and tags
 
     async def settings(self) -> dict:
         return {r["key"]: json.loads(r["value"]) for r in await self._all("SELECT * FROM settings")}
@@ -236,11 +276,8 @@ class Database:
     async def is_blocked(self, user_id: int) -> bool:
         return bool(await self._all("SELECT 1 FROM blocked WHERE user_id = ?", (user_id,)))
 
-    async def saved_replies(self) -> dict[str, str]:
+    async def tags(self) -> dict[str, str]:
         return {r["name"]: r["content"] for r in await self._all("SELECT * FROM saved_replies")}
 
-    async def save_reply(self, name: str, content: str) -> None:
+    async def save_tag(self, name: str, content: str) -> None:
         await self._write("INSERT OR REPLACE INTO saved_replies VALUES (?, ?)", (name, content))
-
-    async def delete_reply(self, name: str) -> bool:
-        return (await self._write("DELETE FROM saved_replies WHERE name = ?", (name,))).rowcount == 1

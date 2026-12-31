@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 import io
 import logging
 import re
+import time
 from typing import TYPE_CHECKING
 from weakref import WeakValueDictionary
 
@@ -26,6 +27,8 @@ log = logging.getLogger(__name__)
 
 DM_FILE_LIMIT = 10 * 1024 * 1024
 CATEGORY_CHANNEL_LIMIT = 50
+# Matches the topics written by _create_channel, including those from earlier versions
+TICKET_TOPIC = re.compile(r"(?:^|\| )([^|]+?) \| (?:Member|Customer) (\d+)$")
 
 
 class TicketError(commands.CommandError):
@@ -115,11 +118,17 @@ class TicketService:
         embed.add_field(name="Assigned to", value=ticket.assignee_name or "Unassigned")
         embed.add_field(name="Opened", value=f"<t:{ticket.created_at}:f>")
         embed.add_field(name="Previous enquiries", value=str(history))
-        prefix = self.bot.config.tickets.internal_prefix
-        guide = (
-            "Type in this channel to reply. Your messages are sent to the member.\n"
-            f"Start a message with {prefix} or use Internal note to keep it between staff."
-        )
+        options = self.bot.config.tickets
+        if options.type_to_reply:
+            guide = (
+                "Type in this channel to reply. Your messages are sent to the member.\n"
+                f"Start a message with {options.internal_prefix} or use Internal note to keep it between staff."
+            )
+        else:
+            guide = (
+                f"Use {options.command_prefix}reply or /reply to answer the member.\n"
+                "Other messages in this channel stay between staff."
+            )
         embed.add_field(name="How to respond", value=guide, inline=False)
         return embed
 
@@ -130,7 +139,10 @@ class TicketService:
             return
         history = len(await self.db.user_tickets(ticket.user_id, 100)) - 1
         try:
-            await channel.get_partial_message(ticket.header_id).edit(embed=self.header(ticket, history))
+            controls = views.SharedControls if ticket.shared else views.TicketControls
+            await channel.get_partial_message(ticket.header_id).edit(
+                embed=self.header(ticket, history), view=controls(self.bot)
+            )
         except discord.HTTPException:
             log.warning("Could not update the header of %s", ticket.log_name)
 
@@ -164,12 +176,12 @@ class TicketService:
                 raise
             return await target.send(embed=with_links(files), **options)
 
-    async def log(self, embed: discord.Embed, file: discord.File | None = None) -> bool:
+    async def log(self, embed: discord.Embed, files: Sequence[discord.File] = ()) -> bool:
         channel = self.bot.get_channel(self.bot.settings.get("log_channel_id", 0))
         if channel is None:
             return False
         try:
-            await channel.send(embed=embed, **({"file": file} if file else {}))
+            await channel.send(embed=embed, files=list(files))
             return True
         except discord.HTTPException:
             log.exception("Could not write to the log channel")
@@ -180,6 +192,11 @@ class TicketService:
     def staff_roles(self, department: Department) -> list[discord.Role]:
         ids = {self.bot.settings.get("support_role_id"), *department.role_ids}
         return [role for i in ids if i and (role := self.bot.guild.get_role(i))]
+
+    def ping_text(self, department: Department) -> str:
+        """Mentions for the roles that are notified about this department's tickets."""
+        chosen = department.ping_role_ids
+        return " ".join(r.mention for r in self.staff_roles(department) if not chosen or r.id in chosen)
 
     def is_staff(self, member: discord.abc.User, department: Department | None = None) -> bool:
         """Staff of one department, or of any department when none is given."""
@@ -232,6 +249,11 @@ class TicketService:
                     "There is already an open enquiry. "
                     + (f"See <#{existing.channel_id}>." if opened_by or existing.shared else "Send a direct message to add to it.")
                 )
+            wait = self.bot.config.tickets.reopen_wait_minutes * 60
+            if wait and not opened_by and (previous := await self.db.user_tickets(user.id, 1)):
+                allowed_at = previous[0].created_at + wait
+                if time.time() < allowed_at:
+                    raise TicketError(f"You opened an enquiry recently. You can open another one <t:{allowed_at}:R>.")
             ticket = await self.db.create_ticket(
                 user.id, user.name, department.key, subject, self.bot.config.mode
             )
@@ -242,12 +264,12 @@ class TicketService:
                 if not ticket.shared:
                     await self._acknowledge(ticket, user, opened_by)
                 history = len(await self.db.user_tickets(user.id, 100)) - 1
-                mentions = [r.mention for r in self.staff_roles(department)]
+                mentions = self.ping_text(department)
                 if ticket.shared:
-                    mentions.insert(0, f"<@{user.id}>")
+                    mentions = f"<@{user.id}> {mentions}".strip()
                 controls = views.SharedControls if ticket.shared else views.TicketControls
                 header = await channel.send(
-                    content=" ".join(mentions) or None,
+                    content=mentions or None,
                     embed=self.header(ticket, history), view=controls(self.bot),
                     allowed_mentions=discord.AllowedMentions(roles=True, users=True),
                 )
@@ -279,7 +301,7 @@ class TicketService:
     def _category(self, department: Department) -> discord.CategoryChannel | None:
         """The department's own category, or the main one if it has none."""
         category = self.bot.get_channel(department.category_id) if department.category_id else None
-        category = category or self.bot.get_channel(self.bot.settings["category_id"])
+        category = category or self.bot.get_channel(self.bot.settings.get("category_id", 0))
         if category and len(category.channels) >= CATEGORY_CHANNEL_LIMIT:
             return None  # Discord's limit; the channel stays private either way
         return category
@@ -321,23 +343,52 @@ class TicketService:
             if ticket is None or ticket.shared:
                 return False
             if self.bot.get_channel(ticket.channel_id or 0) is None:
+                # While starting up or during an outage, every channel looks missing.
+                if not self.bot.is_configured or self.bot.guild is None or self.bot.guild.unavailable:
+                    raise TicketError("Our support service is temporarily unavailable. Please send your message again shortly.")
                 await self._close(ticket, "System", "The ticket channel was deleted.")
                 return False
             await self._relay_customer(ticket, message)
             return True
 
     async def _relay_customer(self, ticket: Ticket, message: discord.Message) -> None:
-        await self._post_customer(ticket, message.author, message_text(message), await download(message.attachments))
+        if await self.db.is_recorded(message.id):
+            return  # Already passed on while catching up after a restart
+        await self._post_customer(
+            ticket, message.author, message_text(message), await download(message.attachments), message.id
+        )
 
     async def _post_customer(
-        self, ticket: Ticket, user: discord.abc.User, content: str, files: list[Attachment]
+        self, ticket: Ticket, user: discord.abc.User, content: str, files: list[Attachment],
+        source_id: int | None = None,
     ) -> None:
         channel = self.bot.get_channel(ticket.channel_id)
         embed = discord.Embed(description=content or None, color=0x5B6472, timestamp=discord.utils.utcnow())
         embed.set_author(name=user.name, icon_url=user.display_avatar.url)
         embed.set_footer(text="Member")
-        await self._send(channel, embed, files, self.bot.guild.filesize_limit)
-        await self.db.add_message(ticket.id, "customer", user.id, user.name, content, [f.name for f in files])
+        copy = await self._send(channel, embed, files, self.bot.guild.filesize_limit)
+        await self.db.add_message(
+            ticket.id, "customer", user.id, user.name, content, [f.name for f in files],
+            source_id=source_id, copy_id=copy.id,
+        )
+
+    async def message_deleted(self, message_id: int) -> bool:
+        """Mark a deleted message for staff. Return False if it is not from an open ticket."""
+        found = await self.db.mark_deleted(message_id)
+        if found is None:
+            return False
+        ticket, copy_id = found
+        channel = self.bot.get_channel(ticket.channel_id or 0)
+        if copy_id and channel:
+            try:
+                copy = await channel.fetch_message(copy_id)
+                embed = copy.embeds[0]
+                embed.title = "Original message deleted"
+                embed.color = 0x9B2C2C
+                await copy.edit(embed=embed)
+            except (discord.HTTPException, IndexError):
+                log.warning("Could not mark a deleted message in %s", ticket.log_name)
+        return True
 
     async def reply(
         self, ticket: Ticket, author: discord.Member, content: str,
@@ -410,6 +461,112 @@ class TicketService:
         if channel := self.bot.get_channel(ticket.channel_id or 0):
             await channel.send(embed=discord.Embed(description=text, color=0x5B6472))
 
+    # Restarting
+
+    async def resume(self) -> None:
+        """Pick up open tickets after a restart or an update. Safe to repeat."""
+        await self._recover_tickets()
+        for ticket in await self.db.open_tickets():
+            try:
+                await self.refresh_header(ticket.id)
+                if not ticket.shared:
+                    await self._catch_up(ticket)
+            except Exception:
+                log.exception("Could not resume %s", ticket.log_name)
+
+    async def _catch_up(self, ticket: Ticket) -> None:
+        """Pass on direct messages that arrived while the bot was offline."""
+        user = self.bot.get_user(ticket.user_id) or await self.bot.fetch_user(ticket.user_id)
+        async with self.lock(user.id):
+            ticket = await self.db.get_ticket(ticket.id)
+            if ticket.status != "open" or self.bot.get_channel(ticket.channel_id or 0) is None:
+                return
+            if last := await self.db.last_source_id(ticket.id):
+                after = discord.Object(last)
+            else:
+                after = datetime.fromtimestamp(ticket.last_customer_at + 1, timezone.utc)
+            missed = [
+                m async for m in user.history(after=after, limit=200, oldest_first=True)
+                if m.author.id == user.id and m.type in (discord.MessageType.default, discord.MessageType.reply)
+            ]
+            for message in missed:
+                await self._relay_customer(ticket, message)
+
+    async def _recover_tickets(self) -> None:
+        """Rebuild tickets whose channels exist but whose records were lost with the database."""
+        guild = self.bot.guild
+        for channel in guild.text_channels:
+            if channel.permissions_for(guild.default_role).view_channel or await self.db.is_known_channel(channel.id):
+                continue
+            topic = channel.topic or ""
+            if match := TICKET_TOPIC.search(topic):
+                mode, name, user_id = "modmail", match[1], int(match[2])
+            else:
+                members = [m for m in channel.overwrites if isinstance(m, discord.Member) and not m.bot]
+                if len(members) != 1 or topic not in [d.name for d in self.bot.config.departments]:
+                    continue
+                mode, name, user_id = "tickets", topic, members[0].id
+            try:
+                await self._recover(channel, mode, name, user_id)
+            except Exception:
+                log.exception("Could not recover the ticket in #%s", channel.name)
+
+    async def _recover(self, channel: discord.TextChannel, mode: str, name: str, user_id: int) -> None:
+        user = self.bot.get_user(user_id) or await self.bot.fetch_user(user_id)
+        async with self.lock(user_id):
+            if await self.db.open_ticket_for_user(user_id) or await self.db.is_known_channel(channel.id):
+                return
+            # An unknown department keeps its name, and only administrators can manage it.
+            key = next((d.key for d in self.bot.config.departments if d.name == name), name)
+            opened = int(channel.created_at.timestamp())
+            ticket = await self.db.create_ticket(user_id, user.name, key, "", mode)
+            await self.db.update_ticket(
+                ticket.id, channel_id=channel.id, created_at=opened, last_customer_at=opened, target_alerted=1
+            )
+            header_id = None
+            async for message in channel.history(limit=1000, oldest_first=True):
+                if header_id is None and message.author.id == self.bot.user.id and message.components:
+                    header_id = message.id
+                    continue
+                if entry := self._read_entry(message, mode, user_id, key):
+                    kind, author, content, public_name = entry
+                    await self.db.add_message(
+                        ticket.id, kind, message.author.id, author, content, [a.filename for a in message.attachments],
+                        public_name, created_at=int(message.created_at.timestamp()),
+                        source_id=message.id if mode == "tickets" else None,
+                    )
+            await self.db.update_ticket(ticket.id, header_id=header_id)
+            log.warning("Recovered the ticket in #%s, because the database had no record of it.", channel.name)
+
+    def _read_entry(
+        self, message: discord.Message, mode: str, user_id: int, department: str
+    ) -> tuple[str, str, str, str | None] | None:
+        """Work out what a message in a ticket channel was: kind, author, text and public name."""
+        if message.author.id == self.bot.user.id:
+            if not message.embeds:
+                return None
+            embed = message.embeds[0]
+            author, text, footer = embed.author.name or "Unknown", embed.description or "", embed.footer.text or ""
+            if footer in ("Member", "Customer"):
+                # The member withdrew a deleted message, so it must stay out of the shared transcript.
+                return ("note" if embed.title else "customer"), author, text, None
+            if footer.startswith("Sent to "):
+                return "staff", author, text, footer.partition(" as ")[2] or None
+            if footer.startswith("Internal note"):
+                return "note", author, text, None
+            if mode == "tickets" and embed.author.name:
+                return "staff", author, text, None
+            return None
+        if message.author.bot or self.bot.is_command(message):
+            return None
+        text, name = message_text(message), message.author.display_name
+        if not text and not message.attachments:
+            return None
+        if mode == "modmail":
+            return "note", name, text, None
+        staff = message.author.id != user_id and self.is_staff(message.author, self.bot.config.department(department))
+        return ("staff" if staff else "customer"), name, text, None
+
     # Managing
 
     async def claim(self, ticket: Ticket, member: discord.Member) -> None:
@@ -439,7 +596,7 @@ class TicketService:
             f"Transferred to {department.name}." if ticket.shared
             else f"Transferred to {department.name} by {member.display_name}."
         ), public=True)
-        if mentions := " ".join(r.mention for r in self.staff_roles(department)):
+        if mentions := self.ping_text(department):
             await channel.send(mentions, allowed_mentions=discord.AllowedMentions(roles=True))
         await self.refresh_header(ticket.id)
 
@@ -457,14 +614,16 @@ class TicketService:
         department = self.bot.config.department(ticket.department).name
         options = self.bot.config.tickets
 
-        def transcript(internal: bool) -> discord.File:
-            page = transcripts.render(ticket, messages, self.bot.brand, department, internal=internal)
-            return discord.File(io.BytesIO(page.encode()), f"transcript-{ticket.user_name}.txt")
+        def document(name: str, text: str) -> discord.File:
+            return discord.File(io.BytesIO(text.encode()), f"{name}-{ticket.user_name}.txt")
+
+        details = ticket, messages, self.bot.brand, department
+        transcript, notes = transcripts.render(*details), transcripts.render_notes(*details)
 
         closed = self.embed(self.text(self.bot.config.messages.closed, ticket), title="Enquiry closed")
         try:
             user = self.bot.get_user(ticket.user_id) or await self.bot.fetch_user(ticket.user_id)
-            extras = {"file": transcript(False)} if options.send_transcript_to_customer else {}
+            extras = {"file": document("transcript", transcript)} if options.send_transcript_to_customer else {}
             await user.send(embed=closed, **extras)
             if options.ask_for_rating and ticket.first_response_at:
                 await user.send(
@@ -480,7 +639,10 @@ class TicketService:
         entry.add_field(name="Assigned to", value=ticket.assignee_name or "Unassigned")
         entry.add_field(name="Closed by", value=closed_by)
         entry.add_field(name="Reason", value=shorten(reason or "Not specified", 1024), inline=False)
-        archived = await self.log(entry, transcript(True))
+        files = [document("transcript", transcript)]
+        if notes:
+            files.append(document("staff-notes", notes))
+        archived = await self.log(entry, files)
 
         channel = self.bot.get_channel(ticket.channel_id or 0)
         if channel is None:

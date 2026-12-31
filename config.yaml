@@ -23,21 +23,26 @@ brand:
 # Members choose one of these when they make contact (1 to 25).
 # role_ids: Discord roles that handle the department. Required for each one
 # unless support_role_id is set above.
+# ping_role_ids: which of those roles to notify about tickets. Empty notifies all.
+# category_id: Discord category where these tickets open. 0 uses the main one.
 departments:
   - key: senior-leadership
     name: "Senior Leadership Team"
     description: "Contact the Senior Leadership Team"
     role_ids: [1576318397166260224,1555330096376582324,1555335420857028731,1555324604724281494,1555324471605207161,1587596776838266920,1587479417335316591]
+    ping_role_ids: []
     category_id: 1555505290781265950
   - key: headship
     name: "Headship"
     description: "Contact the Headship team"
     role_ids: [1555335420857028731,1555324604724281494,1555324471605207161,1587596776838266920,1587479417335316591]
+    ping_role_ids: []
     category_id: 1555505371341262879
   - key: executive-leadership
     name: "Executive Leadership Team"
     description: "Contact the Executive Leadership Team"
     role_ids: [1555324471605207161,1587596776838266920,1587479417335316591]
+    ping_role_ids: []
     category_id: 1587853450257899631
 
 business_hours:
@@ -52,8 +57,10 @@ business_hours:
   sunday: "closed"
 
 tickets:
-  # Modmail only. Staff messages in a ticket channel are sent to the member,
-  # unless they start with this. /note also keeps a message internal.
+  # Modmail only. false: staff messages in a ticket channel stay internal, and the
+  # reply command answers the member. true: every staff message is sent to the
+  # member, unless it starts with internal_prefix.
+  type_to_reply: false
   internal_prefix: "//"
   # Staff commands work with a slash or typed in chat after this, such as !close.
   command_prefix: "?"
@@ -62,6 +69,7 @@ tickets:
   send_transcript_to_customer: true
   ask_for_rating: true
   # Set any of these to 0 to turn the feature off.
+  reopen_wait_minutes: 10              # How often one member can open a ticket
   first_response_target_minutes: 0   # Counted in business hours only
   inactivity_warning_hours: 0        # After a staff reply goes unanswered
   inactivity_close_hours: 0           # After the warning is sent
@@ -97,9 +105,9 @@ messages:
   rating: "How would you rate the service you received? 1 is poor and 5 is excellent."
   blocked: "You are currently unable to contact {company} through this service."
 
-# Saved replies for /saved send. More can be added live with /saved add.
+# Tags: ready-made replies for /tag send. More can be added live with /tag add.
 # Placeholders: {company} {member} {department} {staff}
-saved_replies:
+tags:
   greeting: "Hello {member}, my name is {staff} from {company}. I will be assisting you today."
   more-information: "Thank you for your message. Could you please provide some further details so that we can look into this for you?"
   investigating: "Thank you for your patience. We are looking into this and will update you as soon as we have more information."

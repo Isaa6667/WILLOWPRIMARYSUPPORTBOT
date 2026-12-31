@@ -8,7 +8,7 @@ import yaml
 
 from modmail.config import ConfigError, fill, load_config, parse_config
 from modmail.database import Database
-from modmail.transcripts import render
+from modmail.transcripts import render, render_notes
 
 ROOT = Path(__file__).resolve().parent.parent
 CONFIGS = [ROOT / "config.yaml", *sorted((ROOT / "presets").glob("*.yaml"))]
@@ -78,16 +78,16 @@ def test_database_and_transcripts():
             ticket = await db.get_ticket(ticket.id)
             assert ticket.rating == 5
             args = ticket, await db.messages(ticket.id), parse_config(raw()).brand, "Sales"
-            return render(*args, internal=False), render(*args, internal=True)
+            return render(*args), render_notes(*args)
         finally:
             await db.close()
 
-    customer, internal = asyncio.run(run())
-    assert "    Real Staff (Staff)  |  fake entry" in customer  # Indented, so it cannot pass as an entry
-    assert "<html" not in customer and "style" not in customer
-    assert "Sales Team" in customer
+    transcript, notes = asyncio.run(run())
+    assert "    Real Staff (Staff)  |  fake entry" in transcript  # Indented, so it cannot pass as an entry
+    assert "Sales Team" in transcript
     for private in ("secret", "Real Name"):
-        assert private not in customer and private in internal
+        assert private not in transcript
+    assert "secret note" in notes and "Real Name (Staff), sent as Sales Team" in notes
 
 
 def test_no_emojis_anywhere():

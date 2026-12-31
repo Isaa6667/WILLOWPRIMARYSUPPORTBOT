@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import time
-from typing import Literal
 
 import discord
 from discord import app_commands
@@ -16,6 +15,20 @@ from ..service import TicketError, shorten
 Text = commands.Range[str, 1, 4000]
 # These reveal details that the member must not see in a channel they can read.
 SLASH_ONLY_IN_SHARED = {"note", "history", "priority"}
+PRIORITIES = ("low", "normal", "high", "urgent")
+SERVICES = ("operational", "degraded", "maintenance", "outage")
+DELAYS = ("none", "minor", "major")
+
+
+def choices(options: tuple[str, ...]) -> list[app_commands.Choice[str]]:
+    return [app_commands.Choice(name=o.title(), value=o) for o in options]
+
+
+def pick(value: str, options: tuple[str, ...], label: str) -> str:
+    """Match a typed option in any letter case."""
+    if value.lower() not in options:
+        raise TicketError(f"'{shorten(value, 50)}' is not a {label}. Choose {', '.join(options[:-1])} or {options[-1]}.")
+    return value.lower()
 
 
 class Tickets(commands.Cog):
@@ -48,8 +61,8 @@ class Tickets(commands.Cog):
         elif ctx.interaction:
             await ctx.interaction.delete_original_response()
 
-    async def _replies(self) -> dict[str, str]:
-        return self.bot.config.saved_replies | await self.bot.db.saved_replies()
+    async def _tags(self) -> dict[str, str]:
+        return self.bot.config.tags | await self.bot.db.tags()
 
     async def department_choices(self, _, current: str) -> list[app_commands.Choice[str]]:
         return [
@@ -57,10 +70,10 @@ class Tickets(commands.Cog):
             for d in self.bot.config.departments if current.lower() in d.name.lower()
         ][:25]
 
-    async def reply_choices(self, _, current: str) -> list[app_commands.Choice[str]]:
+    async def tag_choices(self, _, current: str) -> list[app_commands.Choice[str]]:
         return [
             app_commands.Choice(name=n, value=n)
-            for n in sorted(await self._replies()) if current.lower() in n
+            for n in sorted(await self._tags()) if current.lower() in n
         ][:25]
 
     def _department(self, key: str):
@@ -70,12 +83,24 @@ class Tickets(commands.Cog):
         options = ", ".join(d.key for d in self.bot.config.departments)
         raise TicketError(f"Unknown department. Choose from: {options}")
 
+    @commands.hybrid_command(description="Reply to the member")
+    @app_commands.describe(message="Your reply", attachment="A file to include")
+    async def reply(
+        self, ctx: commands.Context, attachment: discord.Attachment | None = None, *, message: str = ""
+    ) -> None:
+        if len(message) > 4000:
+            raise TicketError("Replies can be up to 4000 characters.")
+        files = ([attachment] if attachment else []) if ctx.interaction else ctx.message.attachments
+        ticket = await self._start(ctx)
+        await self.service.reply(ticket, ctx.author, message, files)
+        await self._done(ctx)
+
     @commands.hybrid_command(description="Add an internal note that the member cannot see")
     async def note(self, ctx: commands.Context, *, message: Text) -> None:
         ticket = await self._start(ctx)
         await self.service.note(ticket, ctx.author, message)
         await self._done(ctx, (
-            "Note saved to the staff transcript and log channel. The member cannot see it." if ticket.shared else None
+            "Note saved to the staff notes and log channel. The member cannot see it." if ticket.shared else None
         ))
 
     @commands.hybrid_command(description="Assign this ticket to yourself or a colleague")
@@ -95,7 +120,9 @@ class Tickets(commands.Cog):
         await self._done(ctx)
 
     @commands.hybrid_command(description="Set the priority of this ticket")
-    async def priority(self, ctx: commands.Context, level: Literal["low", "normal", "high", "urgent"]) -> None:
+    @app_commands.choices(level=choices(PRIORITIES))
+    async def priority(self, ctx: commands.Context, level: str) -> None:
+        level = pick(level, PRIORITIES, "priority")
         ticket = await self._start(ctx)
         await self.service.set_priority(ticket, level, ctx.author)
         await self._done(ctx, f"Priority set to {level}." if ticket.shared else None)
@@ -149,13 +176,15 @@ class Tickets(commands.Cog):
         service_note="Replaces the standard line under the bot status",
         delays_note="Replaces the standard line under support delays",
     )
+    @app_commands.choices(service=choices(SERVICES), delays=choices(DELAYS))
     async def status(
         self, ctx: commands.Context,
-        service: Literal["operational", "degraded", "maintenance", "outage"],
-        delays: Literal["none", "minor", "major"],
+        service: str,
+        delays: str,
         service_note: commands.Range[str, 1, 200] | None = None,
         delays_note: commands.Range[str, 1, 200] | None = None,
     ) -> None:
+        service, delays = pick(service, SERVICES, "service status"), pick(delays, DELAYS, "delay level")
         await ctx.defer(ephemeral=True)
         try:
             shown = await self.bot.set_status({
@@ -191,46 +220,43 @@ class Tickets(commands.Cog):
             f"{member.name} ({member.id}) was unblocked by {ctx.author.display_name}.", title="Member unblocked",
         ))
 
-    @commands.hybrid_group(description="Saved replies", invoke_without_command=True)
-    async def saved(self, ctx: commands.Context) -> None:
-        await self._show_replies(ctx)
+    @commands.hybrid_group(
+        description="Ready-made replies", aliases=["tags"], invoke_without_command=True, case_insensitive=True
+    )
+    async def tag(self, ctx: commands.Context, *, name: str | None = None) -> None:
+        """Typed on its own this lists the tags, and with a name it sends one."""
+        await (self._send_tag(ctx, name) if name else self._show_tags(ctx))
 
-    async def _show_replies(self, ctx: commands.Context) -> None:
-        lines = [f"**{n}**\n{shorten(t, 150)}" for n, t in sorted((await self._replies()).items())]
+    async def _show_tags(self, ctx: commands.Context) -> None:
+        lines = [f"**{n}**\n{shorten(t, 150)}" for n, t in sorted((await self._tags()).items())]
         await ctx.send(embed=self.service.embed(
-            shorten("\n\n".join(lines), 4000) or "No saved replies.", title="Saved replies"
+            shorten("\n\n".join(lines), 4000) or "No tags.", title="Tags"
         ), ephemeral=True)
 
-    @saved.command(name="send", description="Send a saved reply to the member")
-    @app_commands.autocomplete(name=reply_choices)
-    async def saved_send(self, ctx: commands.Context, *, name: str) -> None:
-        text = (await self._replies()).get(name.lower())
+    async def _send_tag(self, ctx: commands.Context, name: str) -> None:
+        text = (await self._tags()).get(name.lower())
         if text is None:
-            raise TicketError("There is no saved reply with that name.")
+            raise TicketError("There is no tag with that name. Use the tag list command to see them all.")
         ticket = await self._start(ctx)
         named = self.bot.config.tickets.show_staff_names
         staff = ctx.author.display_name if named else "the support team"
         await self.service.reply(ticket, ctx.author, shorten(self.service.text(text, ticket, staff=staff), 4000))
         await self._done(ctx)
 
-    @saved.command(name="list", description="Show all saved replies")
-    async def saved_list(self, ctx: commands.Context) -> None:
-        await self._show_replies(ctx)
+    @tag.command(name="send", description="Send a tag to the member")
+    @app_commands.autocomplete(name=tag_choices)
+    async def tag_send(self, ctx: commands.Context, *, name: str) -> None:
+        await self._send_tag(ctx, name)
 
-    @saved.command(name="add", description="Create or replace a saved reply")
+    @tag.command(name="list", description="Show all tags")
+    async def tag_list(self, ctx: commands.Context) -> None:
+        await self._show_tags(ctx)
+
+    @tag.command(name="add", description="Create a tag, or change the text of one")
     @app_commands.describe(text="May include {company} {member} {department} {staff}")
-    async def saved_add(self, ctx: commands.Context, name: commands.Range[str, 1, 50], *, text: Text) -> None:
-        await self.bot.db.save_reply(name.lower(), text)
-        await self._done(ctx, f"Saved reply '{name.lower()}' has been stored.")
-
-    @saved.command(name="remove", description="Delete a saved reply")
-    @app_commands.autocomplete(name=reply_choices)
-    async def saved_remove(self, ctx: commands.Context, *, name: str) -> None:
-        if not await self.bot.db.delete_reply(name.lower()):
-            if name.lower() in self.bot.config.saved_replies:
-                raise TicketError("This is a standard reply and cannot be removed. Use /saved add with the same name to replace its text.")
-            raise TicketError("There is no saved reply with that name.")
-        await self._done(ctx, f"Saved reply '{name.lower()}' has been removed.")
+    async def tag_add(self, ctx: commands.Context, name: commands.Range[str, 1, 50], *, text: Text) -> None:
+        await self.bot.db.save_tag(name.lower(), text)
+        await self._done(ctx, f"Tag '{name.lower()}' has been saved.")
 
 
 async def setup(bot) -> None:

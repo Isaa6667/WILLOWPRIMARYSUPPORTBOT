@@ -23,27 +23,32 @@ brand:
 # Customers choose one of these when they make contact (1 to 25).
 # role_ids: Discord roles that handle the department. Required for each one
 # unless support_role_id is set above.
+# ping_role_ids: which of those roles to notify about tickets. Empty notifies all.
 # category_id: Discord category where these tickets open. 0 uses the main one.
 departments:
   - key: technical
     name: "Technical Support"
     description: "Errors, outages and product questions"
     role_ids: []
+    ping_role_ids: []
     category_id: 0
   - key: account
     name: "Account and Billing"
     description: "Access, subscriptions and invoices"
     role_ids: []
+    ping_role_ids: []
     category_id: 0
   - key: sales
     name: "Sales and Demonstrations"
     description: "Plans, pricing and product demonstrations"
     role_ids: []
+    ping_role_ids: []
     category_id: 0
   - key: security
     name: "Security"
     description: "Report a vulnerability or security concern"
     role_ids: []
+    ping_role_ids: []
     category_id: 0
 
 business_hours:
@@ -58,8 +63,10 @@ business_hours:
   sunday: "closed"
 
 tickets:
-  # Modmail only. Staff messages in a ticket channel are sent to the member,
-  # unless they start with this. /note also keeps a message internal.
+  # Modmail only. false: staff messages in a ticket channel stay internal, and the
+  # reply command answers the member. true: every staff message is sent to the
+  # member, unless it starts with internal_prefix.
+  type_to_reply: false
   internal_prefix: "//"
   # Staff commands work with a slash or typed in chat after this, such as !close.
   command_prefix: "!"
@@ -68,6 +75,7 @@ tickets:
   send_transcript_to_customer: true
   ask_for_rating: true
   # Set any of these to 0 to turn the feature off.
+  reopen_wait_minutes: 10              # How often one member can open a ticket
   first_response_target_minutes: 30    # Counted in business hours only
   inactivity_warning_hours: 48         # After a staff reply goes unanswered
   inactivity_close_hours: 24           # After the warning is sent
@@ -100,9 +108,9 @@ messages:
   rating: "How would you rate the service you received? 1 is poor and 5 is excellent."
   blocked: "You are currently unable to contact {company} through this service."
 
-# Saved replies for /saved send. More can be added live with /saved add.
+# Tags: ready-made replies for /tag send. More can be added live with /tag add.
 # Placeholders: {company} {customer} {department} {staff}
-saved_replies:
+tags:
   diagnostics: "Hello {customer}, so that we can investigate, please tell us which version you are using, the steps that lead to the problem and the full text of any error message."
   escalated: "Your enquiry has been passed to our engineering team. We will update you here as soon as we have more information."
   resolved: "A fix is now available. Please confirm whether the problem is resolved for you."

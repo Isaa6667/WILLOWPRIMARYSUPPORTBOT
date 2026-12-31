@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timezone
 import logging
 import time
@@ -53,6 +54,8 @@ class Relay(commands.Cog):
                 await self._prompt(message, f"To contact {{company}}, please open a ticket in <#{panel}>.")
             else:
                 await self._prompt(message, self.bot.config.messages.greeting, views.DirectView(self.bot))
+        except TicketError as error:
+            await message.reply(embed=self.service.embed(str(error)))
         except discord.HTTPException:
             log.exception("Could not process a member message")
             try:
@@ -86,10 +89,11 @@ class Relay(commands.Cog):
             department = self.bot.config.department(ticket.department)
             staff = message.author.id != ticket.user_id and self.service.is_staff(message.author, department)
             await self.bot.db.add_message(
-                ticket.id, "staff" if staff else "customer", message.author.id, message.author.display_name, text, names
+                ticket.id, "staff" if staff else "customer", message.author.id, message.author.display_name, text, names,
+                source_id=message.id,
             )
             return
-        if text.startswith(options.internal_prefix):
+        if not options.type_to_reply or text.startswith(options.internal_prefix):
             text = text.removeprefix(options.internal_prefix).strip()
             await self.bot.db.add_message(
                 ticket.id, "note", message.author.id, message.author.display_name, text, names
@@ -114,6 +118,14 @@ class Relay(commands.Cog):
             )
 
     @commands.Cog.listener()
+    async def on_raw_message_delete(self, payload: discord.RawMessageDeleteEvent) -> None:
+        if payload.guild_id not in (None, self.bot.guild_id):
+            return
+        if not await self.service.message_deleted(payload.message_id) and payload.guild_id is None:
+            await asyncio.sleep(3)  # It may have been deleted while still being passed to staff
+            await self.service.message_deleted(payload.message_id)
+
+    @commands.Cog.listener()
     async def on_member_remove(self, member: discord.Member) -> None:
         if member.guild.id == self.bot.guild_id:
             if ticket := await self.bot.db.open_ticket_for_user(member.id):
@@ -132,7 +144,7 @@ class Relay(commands.Cog):
 
     @tasks.loop(minutes=1)
     async def maintenance(self) -> None:
-        if not self.bot.is_configured or self.bot.guild.unavailable:
+        if not self.bot.is_configured or self.bot.guild is None or self.bot.guild.unavailable:
             return
         for ticket in await self.bot.db.open_tickets():
             try:
@@ -160,7 +172,6 @@ class Relay(commands.Cog):
             )
             if waited.total_seconds() >= target * 60 and self.bot.config.hours.is_open(current):
                 await self.bot.db.update_ticket(ticket.id, target_alerted=1)
-                roles = self.service.staff_roles(self.bot.config.department(ticket.department))
                 # Customers can read a shared channel, so those alerts go to the log.
                 target_channel = channel
                 if ticket.shared:
@@ -168,7 +179,7 @@ class Relay(commands.Cog):
                     if target_channel is None:
                         return
                 await target_channel.send(
-                    " ".join(r.mention for r in roles) or None,
+                    self.service.ping_text(self.bot.config.department(ticket.department)) or None,
                     embed=self.service.embed(f"The enquiry in <#{channel.id}> has passed the {target} minute first response target."),
                     allowed_mentions=discord.AllowedMentions(roles=True),
                 )
